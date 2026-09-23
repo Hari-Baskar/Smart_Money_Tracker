@@ -72,6 +72,24 @@ class FinzoSmsReceiver : BroadcastReceiver() {
                                 timeZone = java.util.TimeZone.getTimeZone("UTC") 
                             }.format(java.util.Date(timestamp))
 
+                            var finalCategory = parsedTxn.category
+                            var finalSubcategory = "General"
+                            if (parsedTxn.merchant.isNotBlank() && parsedTxn.merchant != "-" && (finalCategory == "Other" || finalCategory == "Unknown")) {
+                                try {
+                                    val cursor = transDb.rawQuery(
+                                        "SELECT category, subcategory FROM transactions WHERE merchant = ? AND category NOT IN ('Other', 'Unknown') ORDER BY isEdited DESC, date DESC LIMIT 1",
+                                        arrayOf(parsedTxn.merchant)
+                                    )
+                                    if (cursor.moveToFirst()) {
+                                        finalCategory = cursor.getString(0) ?: parsedTxn.category
+                                        finalSubcategory = cursor.getString(1) ?: "General"
+                                    }
+                                    cursor.close()
+                                } catch (e: Exception) {
+                                    Log.e("FINZO_SMS", "Error querying smart category mapping", e)
+                                }
+                            }
+
                             val insertStmt = transDb.compileStatement(
                                 "INSERT OR REPLACE INTO transactions (id, amount, merchant, date, type, category, subcategory, rawSms, splits, isEdited, reference, bankId, paymentMethodId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                             )
@@ -81,8 +99,8 @@ class FinzoSmsReceiver : BroadcastReceiver() {
                             insertStmt.bindString(3, parsedTxn.merchant)
                             insertStmt.bindString(4, isoDate + "Z") 
                             insertStmt.bindString(5, parsedTxn.type)
-                            insertStmt.bindString(6, parsedTxn.category)
-                            insertStmt.bindString(7, "General")
+                            insertStmt.bindString(6, finalCategory)
+                            insertStmt.bindString(7, finalSubcategory)
                             insertStmt.bindString(8, fullBody)
                             insertStmt.bindString(9, "[]")
                             insertStmt.bindLong(10, 0)

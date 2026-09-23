@@ -379,12 +379,16 @@ class TransactionDetailScreen extends HookConsumerWidget {
             )
             .toList();
 
-        final allSubcategories = [
-          '$mappedCategoryId-$mappedSubcategoryId',
-          ...resolvedSplits.map((s) => '${s.category}-${s.subcategory}'),
-        ];
+        final splitSubcategories = resolvedSplits
+            .map((s) => '${s.category}-${s.subcategory}')
+            .toList();
 
-        if (allSubcategories.toSet().length < allSubcategories.length) {
+        // Only include base subcategory in duplicate check if an unallocated remainder exists
+        if ((totalAmount - totalSplit) > 0.01) {
+          splitSubcategories.add('$mappedCategoryId-$mappedSubcategoryId');
+        }
+
+        if (splitSubcategories.toSet().length < splitSubcategories.length) {
           AppToast.show(
             context,
             'Splits must have different subcategories',
@@ -564,6 +568,30 @@ class TransactionDetailScreen extends HookConsumerWidget {
                           onRemove: () => removeSplit(entry.key),
                         ),
                       ),
+                      Center(
+                        child: TextButton.icon(
+                          onPressed: addSplit,
+                          icon: Icon(
+                            Icons.add_rounded,
+                            size: AppSizes.r20,
+                            color: AppColors.getTextMuted(context),
+                          ),
+                          label: Text(
+                            'Add Another Split',
+                            style: AppTextStyles.body(
+                              context,
+                              color: AppColors.getTextMuted(context),
+                            ).copyWith(fontWeight: FontWeight.w600),
+                          ),
+                          style: TextButton.styleFrom(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: AppSizes.w16,
+                              vertical: AppSizes.h8,
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(height: AppSizes.h12),
                       _buildSplitSummary(context, splits, amountController),
                     ],
 

@@ -496,14 +496,22 @@ class LocalDatabaseHelper {
     );
   }
 
-  Future<TransactionModel?> getMostRecentTransactionByMerchant(String uid, String merchant) async {
+  Future<TransactionModel?> getMostRecentTransactionByMerchant(
+    String uid,
+    String merchant, {
+    String? excludeId,
+  }) async {
     final result = await _safeExecute(
       uid,
       (db) => db.query(
         'transactions',
-        where: 'merchant = ?',
-        whereArgs: [merchant],
-        orderBy: 'date DESC',
+        where: excludeId != null
+            ? 'merchant = ? AND id != ? AND category NOT IN (?, ?)'
+            : 'merchant = ? AND category NOT IN (?, ?)',
+        whereArgs: excludeId != null
+            ? [merchant, excludeId, 'Other', 'Unknown']
+            : [merchant, 'Other', 'Unknown'],
+        orderBy: 'isEdited DESC, date DESC',
         limit: 1,
       ),
     );

@@ -740,14 +740,18 @@ Future<TransactionModel> applySmartCategoryMapping(
 
   try {
     final pastTxn = await LocalDatabaseHelper.instance
-        .getMostRecentTransactionByMerchant(userId, transaction.merchant);
+        .getMostRecentTransactionByMerchant(
+          userId,
+          transaction.merchant,
+          excludeId: transaction.id,
+        );
     if (pastTxn != null &&
         pastTxn.category.trim().isNotEmpty &&
         pastTxn.category.toLowerCase() != 'unknown' &&
         pastTxn.category.toLowerCase() != 'other') {
       return transaction.copyWith(
         category: pastTxn.category,
-        subcategory: 'General',
+        subcategory: pastTxn.subcategory.isNotEmpty ? pastTxn.subcategory : 'General',
       );
     }
   } catch (e) {
