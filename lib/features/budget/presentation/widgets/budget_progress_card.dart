@@ -161,22 +161,10 @@ class BudgetProgressCard extends ConsumerWidget {
                         ),
                       ),
                     ] else if (progress.isCompleted) ...[
-                      Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: AppSizes.w6,
-                          vertical: AppSizes.h2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.success,
-                          borderRadius: BorderRadius.circular(AppSizes.r8),
-                        ),
-                        child: Text(
-                          'Completed',
-                          style: AppTextStyles.small(context).copyWith(
-                            color: AppColors.white,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                      Icon(
+                        Icons.task_alt_rounded,
+                        color: AppColors.success,
+                        size: AppSizes.r20,
                       ),
                     ] else if (progress.isUpcoming) ...[
                       Container(
@@ -301,7 +289,7 @@ class BudgetProgressCard extends ConsumerWidget {
               ),
               SizedBox(height: AppSizes.h4),
               Text(
-                '${(progress.percentage * 100).toStringAsFixed(0)}% used',
+                '${progress.formattedPercentage}% used',
                 style: AppTextStyles.body(
                   context,
                   color: progress.percentage >= 1.0

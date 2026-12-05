@@ -41,7 +41,7 @@ class AppToast {
             Icon(
               isError
                   ? Icons.error_outline_rounded
-                  : Icons.check_circle_outline_rounded,
+                  : Icons.task_alt_rounded,
               color: AppColors.white,
               size: AppSizes.r16,
             ),

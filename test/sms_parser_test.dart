@@ -37,6 +37,13 @@ void main() {
     expect(result, isNull);
   });
 
+  test('Ignores UPI AutoPay Mandate creation SMS with VPA', () async {
+    final sms = 'UPI AutoPay Mandate with e2f09c2ef82b4478ae12fc3762f74684@ptyes is successfully created towards Jio Prepaid Recharges from 03102026 to 03102031 for Rs.750.00, e2f09c2ef82b4478ae12fc3762f74684 -KVB';
+    final result = await SmsParser.parse(sms, 'KVB-BNK', date: DateTime.now());
+    
+    expect(result, isNull);
+  });
+
   test('Ignores Cult.fit order awaiting confirmation SMS', () async {
     final sms = 'Dear customer, your payment of Rs.10690 for your cult.fit order is awaiting confirmation. Typically, it takes 5-10 minutes. Thank you for your patience!';
     final result = await SmsParser.parse(sms, 'JM-CULTFT', date: DateTime.now());
@@ -73,6 +80,13 @@ void main() {
     expect(result.reference, '129666925362');
     expect(result.category, 'Food');
     expect(result.subcategory, 'General');
+  });
+
+  test('Ignores Mutual Fund subscription acknowledgment SMS', () async {
+    final sms = 'Dear Investor, We have received your subscription in MOMF Nifty Midcap 150 Index Fund - Dir Gr under folio 910160381232 for Rs.500.00. Units will be allotted after necessary validation at our end.Thank you for investing, please call 8108622222 for any assistance. Motilal Oswal MF.';
+    final result = await SmsParser.parse(sms, 'VM-MOTOSW', date: DateTime.now());
+    
+    expect(result, isNull);
   });
 }
 

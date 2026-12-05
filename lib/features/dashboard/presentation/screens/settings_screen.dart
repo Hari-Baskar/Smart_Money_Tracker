@@ -60,22 +60,13 @@ class SettingsScreen extends HookConsumerWidget {
           isDailyNotifGranted.value = notifStatus.isDailySummaryEnabled;
           hasConsented.value = consented;
 
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setBool(
+            'is_daily_reminder_enabled',
+            notifStatus.isDailySummaryEnabled,
+          );
           if (notifStatus.isDailySummaryEnabled) {
-            final todayTransactions =
-                ref.read(todayTransactionsProvider).value ?? [];
-            double totalExpense = 0.0;
-            double totalIncome = 0.0;
-            for (final t in todayTransactions) {
-              if (t.type == TransactionType.credit) {
-                totalIncome += t.amount;
-              } else {
-                totalExpense += t.amount;
-              }
-            }
-            await NotificationService.updateDailyReminderState(
-              totalIncome: totalIncome,
-              totalExpense: totalExpense,
-            );
+            await NotificationService.refreshTodayDailyReminder();
           } else {
             await NotificationService.cancelDailyReminder();
           }
@@ -187,21 +178,9 @@ class SettingsScreen extends HookConsumerWidget {
 
           isMasterNotifGranted.value = notifGrantedResult;
           if (notifGrantedResult) {
-            final todayTransactions =
-                ref.read(todayTransactionsProvider).value ?? [];
-            double totalExpense = 0.0;
-            double totalIncome = 0.0;
-            for (final t in todayTransactions) {
-              if (t.type == TransactionType.credit) {
-                totalIncome += t.amount;
-              } else {
-                totalExpense += t.amount;
-              }
-            }
-            await NotificationService.updateDailyReminderState(
-              totalIncome: totalIncome,
-              totalExpense: totalExpense,
-            );
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setBool('is_daily_reminder_enabled', true);
+            await NotificationService.refreshTodayDailyReminder();
           } else {
             isAwaitingSettings.value = true;
             await openAppSettings();
@@ -239,27 +218,18 @@ class SettingsScreen extends HookConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Appearance Preference Card
+            // Dark Mode Preference Card
             Container(
               color: Colors.transparent,
               child: _buildSwitchTile(
                 context,
-                value: settings.themeMode == 'dark' ||
-                    (settings.themeMode == 'system' &&
-                        Theme.of(context).brightness == Brightness.dark),
+                value: settings.themeMode != 'light',
                 onChanged: (val) {
                   ref
                       .read(settingsProvider.notifier)
                       .setThemeMode(val ? 'dark' : 'light');
                 },
-                title: Text(
-                  (settings.themeMode == 'dark' ||
-                          (settings.themeMode == 'system' &&
-                              Theme.of(context).brightness == Brightness.dark))
-                      ? 'Dark Mode'
-                      : 'Light Mode',
-                  style: AppTextStyles.body(context),
-                ),
+                title: Text('Dark Mode', style: AppTextStyles.body(context)),
               ),
             ),
             Divider(height: AppSizes.h16, thickness: 0.5),
@@ -438,8 +408,12 @@ class SettingsScreen extends HookConsumerWidget {
                   ).copyWith(color: AppColors.getTextMuted(context)),
                 ),
               ),
+
             SizedBox(height: AppSizes.h24),
-            const BannerAdWidget(),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: AppSizes.w12),
+              child: const BannerAdWidget(),
+            ),
           ],
         ),
       ),
@@ -625,17 +599,13 @@ class SettingsScreen extends HookConsumerWidget {
 
       try {
         AnalyticsService.logEvent('delete_account');
-        await ref.read(authNotifierProvider.notifier).deleteAccount(
-          onAccountSelected: showLoadingDialog,
-        );
+        await ref
+            .read(authNotifierProvider.notifier)
+            .deleteAccount(onAccountSelected: showLoadingDialog);
 
-        // Clear local storage and caches immediately while preserving theme
+        // Clear local storage and caches immediately
         final prefs = await SharedPreferences.getInstance();
-        final currentTheme = prefs.getString('theme_mode');
         await prefs.clear();
-        if (currentTheme != null) {
-          await prefs.setString('theme_mode', currentTheme);
-        }
         await ref.read(securityServiceProvider).clearAll();
         ref.invalidate(transactionRepositoryProvider);
         ref.invalidate(settingsProvider);
@@ -645,14 +615,19 @@ class SettingsScreen extends HookConsumerWidget {
             Navigator.of(context, rootNavigator: true).pop();
           }
           context.go('/login');
-          AppToast.show(context, 'Account deleted successfully', isError: false);
+          AppToast.show(
+            context,
+            'Account deleted successfully',
+            isError: false,
+          );
         }
       } catch (e) {
         if (context.mounted) {
           if (isLoaderShowing) {
             Navigator.of(context, rootNavigator: true).pop();
           }
-          if (e is! FirebaseAuthException || e.code != 'reauthentication-cancelled') {
+          if (e is! FirebaseAuthException ||
+              e.code != 'reauthentication-cancelled') {
             AppToast.show(context, _getShortErrorMessage(e), isError: true);
           }
         }

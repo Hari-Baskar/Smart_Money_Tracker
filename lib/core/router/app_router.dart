@@ -14,7 +14,8 @@ import 'package:smart_money_tracker/features/dashboard/presentation/screens/sett
 import 'package:smart_money_tracker/features/dashboard/presentation/screens/income_screen.dart';
 import 'package:smart_money_tracker/features/dashboard/presentation/screens/expense_screen.dart';
 import 'package:smart_money_tracker/features/dashboard/presentation/screens/edit_profile_screen.dart';
-import 'package:smart_money_tracker/features/dashboard/presentation/screens/feedback_screen.dart';
+import 'package:smart_money_tracker/features/dashboard/presentation/screens/report_bug_screen.dart';
+import 'package:smart_money_tracker/features/dashboard/presentation/screens/other_products_screen.dart';
 import 'package:smart_money_tracker/features/dashboard/presentation/screens/settings_detail_screen.dart';
 import 'package:smart_money_tracker/features/dashboard/presentation/screens/selection_setting_screen.dart';
 import 'package:smart_money_tracker/features/dashboard/presentation/screens/transaction_detail_screen.dart';
@@ -27,7 +28,6 @@ import 'package:smart_money_tracker/features/dashboard/presentation/screens/igno
 import 'package:smart_money_tracker/features/dashboard/presentation/screens/ignored_transaction_detail_screen.dart';
 import 'package:smart_money_tracker/core/models/transaction_model.dart';
 import 'package:smart_money_tracker/core/models/ignored_transaction_model.dart';
-import 'package:smart_money_tracker/core/common/screens/update_screen.dart';
 
 import 'package:smart_money_tracker/features/budget/presentation/screens/budget_dashboard_screen.dart';
 import 'package:smart_money_tracker/features/budget/presentation/screens/create_budget_screen.dart';
@@ -119,8 +119,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const EditProfileScreen(),
       ),
       GoRoute(
-        path: AppRoutes.feedback,
-        builder: (context, state) => const FeedbackScreen(),
+        path: AppRoutes.reportBug,
+        builder: (context, state) => const ReportBugScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.otherProducts,
+        builder: (context, state) => const OtherProductsScreen(),
       ),
       GoRoute(
         path: AppRoutes.settingsDetail,
@@ -140,7 +144,8 @@ final routerProvider = Provider<GoRouter>((ref) {
             title: extra?['title'] as String? ?? 'Setting',
             currentValue: extra?['currentValue'] as String? ?? '',
             options: extra?['options'] as List<SelectionOption>? ?? const [],
-            onSelected: extra?['onSelected'] as void Function(String)? ?? (_) {},
+            onSelected:
+                extra?['onSelected'] as void Function(String)? ?? (_) {},
           );
         },
       ),
@@ -163,7 +168,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.historyFilter,
         builder: (context, state) {
-          final initial = (state.extra as HistoryFilterState?) ??
+          final initial =
+              (state.extra as HistoryFilterState?) ??
               HistoryFilterState(
                 dateRange: DateTimeRange(
                   start: DateTime.now().subtract(const Duration(days: 30)),
@@ -188,35 +194,22 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
-        path: AppRoutes.update,
-        builder: (context, state) {
-          final args = state.extra as UpdateScreenArgs?;
-          if (args == null) {
-            return const Scaffold(
-              body: Center(
-                child: Text(
-                  'Update info lost during reload. Please restart app.',
-                ),
-              ),
-            );
-          }
-          return UpdateScreen(args: args);
-        },
-      ),
-      GoRoute(
         path: AppRoutes.historyAnalysis,
         builder: (context, state) {
           final extra = state.extra as Map<String, dynamic>?;
           final transactions =
               extra?['transactions'] as List<TransactionModel>? ?? const [];
-          final dateRange = extra?['dateRange'] as DateTimeRange? ??
+          final dateRange =
+              extra?['dateRange'] as DateTimeRange? ??
               DateTimeRange(
                 start: DateTime.now().subtract(const Duration(days: 30)),
                 end: DateTime.now(),
               );
+          final title = extra?['title'] as String? ?? 'Analysis';
           return HistoryAnalysisScreen(
             transactions: transactions,
             dateRange: dateRange,
+            title: title,
           );
         },
       ),

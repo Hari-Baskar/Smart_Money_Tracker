@@ -79,6 +79,11 @@ class BudgetProgress {
   
   double get limitAmount => instance?.amount ?? budget.amount;
   double get percentage => limitAmount > 0 ? (spent / limitAmount) : 0;
+  String get formattedPercentage {
+    final val = percentage * 100;
+    if (val.isNaN || val.isInfinite) return '0.0';
+    return val.toStringAsFixed(1);
+  }
   bool get isOverBudget => spent > limitAmount;
   double get remaining => (limitAmount - spent).clamp(0.0, double.infinity);
   bool get isUpcoming {

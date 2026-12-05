@@ -401,14 +401,14 @@ class AppDrawer extends HookConsumerWidget {
                   ),
                   Divider(height: AppSizes.h16, thickness: AppSizes.tDivider),
 
-                  // Section 2: Feedback, Share App, Rate App
+                  // Section 2: Report a Bug, Share App, Rate App
                   _buildSimpleTile(
                     context,
-                    icon: Icons.chat_bubble_outline_rounded,
-                    title: 'Feedback',
+                    icon: Icons.bug_report_outlined,
+                    title: 'Report a Bug',
                     onTap: () {
                       Navigator.pop(context);
-                      context.push(AppRoutes.feedback);
+                      context.push(AppRoutes.reportBug);
                     },
                   ),
                   _buildSimpleTile(
@@ -427,6 +427,18 @@ class AppDrawer extends HookConsumerWidget {
                     onTap: () {
                       Navigator.pop(context);
                       AppReviewService().requestManualReview();
+                    },
+                  ),
+                  Divider(height: AppSizes.h16, thickness: AppSizes.tDivider),
+
+                  // Section: Other Products
+                  _buildSimpleTile(
+                    context,
+                    icon: Icons.apps_rounded,
+                    title: 'Other Products',
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.push(AppRoutes.otherProducts);
                     },
                   ),
                   Divider(height: AppSizes.h16, thickness: AppSizes.tDivider),

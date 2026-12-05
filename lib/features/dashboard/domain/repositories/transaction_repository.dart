@@ -3,6 +3,7 @@ import 'package:smart_money_tracker/core/models/ignored_transaction_model.dart';
 
 abstract class TransactionRepository {
   Future<void> saveTransaction(String userId, TransactionModel transaction);
+  Future<void> saveTransactions(String userId, List<TransactionModel> transactions);
   Future<void> deleteTransaction(String userId, String transactionId);
   Future<void> deleteAllTransactions(String userId);
   Future<List<TransactionModel>> getTransactions(String userId);

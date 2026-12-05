@@ -13,10 +13,10 @@ class CategoryNotifier extends AsyncNotifier<List<CategoryModel>> {
     if (userId == null) return [];
 
     final custom = await ref.read(categoryRepositoryProvider).getCategories(userId);
-    return [..._defaultCategories, ...custom];
+    return [...defaultCategories, ...custom];
   }
 
-  static final List<CategoryModel> _defaultCategories = [
+  static final List<CategoryModel> defaultCategories = [
     CategoryModel(id: 'Food', name: 'Food'),
     CategoryModel(id: 'Travel', name: 'Travel'),
     CategoryModel(id: 'Shopping', name: 'Shopping'),

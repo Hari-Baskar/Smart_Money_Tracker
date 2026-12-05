@@ -192,7 +192,7 @@ class MainScreen extends HookConsumerWidget {
                 isSelected ? activeIcon : icon,
                 size: 20,
                 color: isSelected
-                    ? AppColors.primary
+                    ? AppColors.success
                     : Theme.of(context).colorScheme.onSurfaceVariant,
               ),
               Text(
@@ -201,7 +201,7 @@ class MainScreen extends HookConsumerWidget {
                     AppTextStyles.body(
                       context,
                       color: isSelected
-                          ? AppColors.primary
+                          ? AppColors.success
                           : Theme.of(context).colorScheme.onSurfaceVariant,
                     ).copyWith(
                       fontWeight: isSelected

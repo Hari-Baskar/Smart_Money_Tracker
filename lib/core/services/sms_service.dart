@@ -62,6 +62,7 @@ class SmsService {
         return;
       }
 
+      bool savedAny = false;
       for (var row in pendingRows) {
         final id = row['id'];
         final sender = row['sender'] as String? ?? '';
@@ -112,6 +113,7 @@ class SmsService {
               print(
                 'Native Background Transaction Saved: ${mappedTransaction.merchant} - ${mappedTransaction.amount}',
               );
+              savedAny = true;
             }
           } else {
             // Even if Dart AI parser rejects it (e.g. fake sender or spam),
@@ -126,6 +128,10 @@ class SmsService {
 
         // Delete the processed row
         await db.delete('pending_sms', where: 'id = ?', whereArgs: [id]);
+      }
+
+      if (savedAny) {
+        await NotificationService.refreshTodayDailyReminder(userId);
       }
     } catch (e) {
       print('Error processing pending native SMS: $e');
@@ -149,12 +155,6 @@ class SmsService {
     bool granted = await requestPermissions();
     if (!granted) return [];
 
-    // Fetch messages from inbox
-    List<SmsMessage> messages = await telephony.getInboxSms(
-      columns: [SmsColumn.ADDRESS, SmsColumn.BODY, SmsColumn.DATE],
-      sortOrder: [OrderBy(SmsColumn.DATE, sort: Sort.DESC)],
-    );
-
     final target = DateTime(targetDate.year, targetDate.month, targetDate.day);
     final targetEnd = DateTime(
       targetDate.year,
@@ -164,6 +164,23 @@ class SmsService {
       59,
       59,
       999,
+    );
+
+    // Filter directly at the Android ContentResolver SQL layer instead of reading the entire SMS inbox
+    final smsFilter = SmsFilter.where(SmsColumn.DATE)
+        .greaterThanOrEqualTo(
+          target.subtract(const Duration(seconds: 1)).millisecondsSinceEpoch.toString(),
+        )
+        .and(SmsColumn.DATE)
+        .lessThanOrEqualTo(
+          targetEnd.add(const Duration(seconds: 1)).millisecondsSinceEpoch.toString(),
+        );
+
+    // Fetch messages from inbox filtered by target date
+    List<SmsMessage> messages = await telephony.getInboxSms(
+      columns: [SmsColumn.ADDRESS, SmsColumn.BODY, SmsColumn.DATE],
+      filter: smsFilter,
+      sortOrder: [OrderBy(SmsColumn.DATE, sort: Sort.DESC)],
     );
 
     final existingTxns = await LocalDatabaseHelper.instance
@@ -340,14 +357,25 @@ class SmsService {
     bool granted = await requestPermissions();
     if (!granted) return [];
 
-    // Fetch messages from inbox ONCE
-    List<SmsMessage> messages = await telephony.getInboxSms(
-      columns: [SmsColumn.ADDRESS, SmsColumn.BODY, SmsColumn.DATE],
-      sortOrder: [OrderBy(SmsColumn.DATE, sort: Sort.DESC)],
-    );
-
     final targetStart = DateTime(start.year, start.month, start.day);
     final targetEnd = DateTime(end.year, end.month, end.day, 23, 59, 59, 999);
+
+    // Filter directly at the Android ContentResolver SQL layer instead of reading the entire SMS inbox
+    final smsFilter = SmsFilter.where(SmsColumn.DATE)
+        .greaterThanOrEqualTo(
+          targetStart.subtract(const Duration(seconds: 1)).millisecondsSinceEpoch.toString(),
+        )
+        .and(SmsColumn.DATE)
+        .lessThanOrEqualTo(
+          targetEnd.add(const Duration(seconds: 1)).millisecondsSinceEpoch.toString(),
+        );
+
+    // Fetch messages from inbox filtered by date range
+    List<SmsMessage> messages = await telephony.getInboxSms(
+      columns: [SmsColumn.ADDRESS, SmsColumn.BODY, SmsColumn.DATE],
+      filter: smsFilter,
+      sortOrder: [OrderBy(SmsColumn.DATE, sort: Sort.DESC)],
+    );
 
     final existingTxns = await LocalDatabaseHelper.instance
         .getTransactionsInDateRange(userId, targetStart, targetEnd);
@@ -723,6 +751,7 @@ Future<void> backgroundMessageHandler(SmsMessage message) async {
         await NotificationService.showBackgroundTransactionNotification(
           mappedTransaction,
         );
+        await NotificationService.refreshTodayDailyReminder(uid);
       }
     }
   } catch (e) {
@@ -751,7 +780,7 @@ Future<TransactionModel> applySmartCategoryMapping(
         pastTxn.category.toLowerCase() != 'other') {
       return transaction.copyWith(
         category: pastTxn.category,
-        subcategory: pastTxn.subcategory.isNotEmpty ? pastTxn.subcategory : 'General',
+        subcategory: 'General',
       );
     }
   } catch (e) {

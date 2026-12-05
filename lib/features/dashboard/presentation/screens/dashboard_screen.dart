@@ -22,7 +22,7 @@ import 'package:smart_money_tracker/core/services/update_service.dart';
 import 'package:smart_money_tracker/features/budget/domain/providers/budget_providers.dart';
 import 'package:smart_money_tracker/features/budget/presentation/widgets/budget_progress_card.dart';
 
-import 'package:smart_money_tracker/core/common/screens/update_screen.dart';
+import 'package:smart_money_tracker/core/services/in_app_update_service.dart';
 import 'package:smart_money_tracker/core/common/widgets/banner_ad_widget.dart';
 import 'package:smart_money_tracker/core/services/analytics_service.dart';
 import 'package:smart_money_tracker/core/services/app_review_service.dart';
@@ -41,6 +41,8 @@ class DashboardScreen extends HookConsumerWidget {
       return 'Good Morning';
     } else if (hour >= 12 && hour < 17) {
       return 'Good Afternoon';
+    } else if (hour >= 17 && hour < 21) {
+      return 'Good Evening';
     } else {
       return 'Good Night';
     }
@@ -204,21 +206,7 @@ class DashboardScreen extends HookConsumerWidget {
           await prefs.setBool('is_daily_reminder_enabled', status.isGranted);
           await prefs.setBool('has_asked_daily_reminder_permission', true);
           if (status.isGranted) {
-            final todayTransactions =
-                ref.read(todayTransactionsProvider).value ?? [];
-            double totalExpense = 0.0;
-            double totalIncome = 0.0;
-            for (final t in todayTransactions) {
-              if (t.type == TransactionType.credit) {
-                totalIncome += t.amount;
-              } else {
-                totalExpense += t.amount;
-              }
-            }
-            await NotificationService.updateDailyReminderState(
-              totalIncome: totalIncome,
-              totalExpense: totalExpense,
-            );
+            await NotificationService.refreshTodayDailyReminder();
           }
         }
       });
@@ -230,11 +218,16 @@ class DashboardScreen extends HookConsumerWidget {
           final userId = authState.value?.id;
           if (userId != null) {
             SmsService().processPendingNativeSms(userId).then((_) {
-              ref.read(transactionSyncProvider.notifier).sync();
+              ref.read(transactionSyncProvider.notifier).sync(isBackground: true);
+              NotificationService.refreshTodayDailyReminder(userId);
             }).catchError((e) {
               debugPrint('Error processing pending SMS on resume: $e');
             });
           }
+          InAppUpdateService.instance.checkForUpdate(
+            context: context,
+            isResume: true,
+          );
         },
       );
       WidgetsBinding.instance.addObserver(observer);
@@ -249,37 +242,13 @@ class DashboardScreen extends HookConsumerWidget {
         );
       }
 
+      // Initial check for in-app updates on dashboard load
+      InAppUpdateService.instance.checkForUpdate(context: context);
+
       return () {
         WidgetsBinding.instance.removeObserver(observer);
       };
     }, [settings]);
-
-    ref.listen(updateProvider, (previous, next) {
-      next.when(
-        data: (state) {
-          if (state.status != UpdateStatus.none && state.config != null) {
-            context.push(
-              AppRoutes.update,
-              extra: UpdateScreenArgs(
-                currentVersion: state.currentVersion,
-                newVersion: state.status == UpdateStatus.mandatory
-                    ? state.config!.minVersion
-                    : state.config!.maxVersion,
-                isMandatory: state.status == UpdateStatus.mandatory,
-                releaseNotes: state.config!.releaseNotes,
-                updateUrl: state.config!.updateUrl,
-              ),
-            );
-          }
-        },
-        error: (err, stack) {
-          debugPrint('Update Check Error: $err');
-          // Silent failure for updates to avoid annoying the user,
-          // but logged for debugging.
-        },
-        loading: () => debugPrint('Checking for updates...'),
-      );
-    });
 
     final transactionsAsync = ref.watch(todayTransactionsProvider);
     final allBudgets = ref.watch(budgetProgressProvider);
@@ -328,7 +297,7 @@ class DashboardScreen extends HookConsumerWidget {
         actions: [
           IconButton(
             icon: Icon(
-              Icons.search_rounded,
+              Icons.sms_outlined,
               color: AppColors.getText(context),
               size: AppSizes.r24,
             ),
@@ -510,6 +479,7 @@ class DashboardScreen extends HookConsumerWidget {
             // Recent Transactions Header
             SliverToBoxAdapter(
               child: transactionsAsync.maybeWhen(
+                skipLoadingOnReload: true,
                 data: (transactions) {
                   final dailyExpense = transactions
                       .where((t) => t.type == TransactionType.debit)
@@ -706,6 +676,8 @@ class DashboardScreen extends HookConsumerWidget {
             ),
 
             transactionsAsync.when(
+              skipLoadingOnReload: true,
+              skipLoadingOnRefresh: true,
               data: (transactions) {
                 if (transactions.isEmpty) {
                   return SliverToBoxAdapter(
@@ -734,14 +706,44 @@ class DashboardScreen extends HookConsumerWidget {
                   }, childCount: transactions.length),
                 );
               },
-              loading: () => const SliverToBoxAdapter(
-                child: Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24.0),
-                    child: CircularProgressIndicator(),
+              loading: () {
+                if (transactionsAsync.hasValue) {
+                  final transactions = transactionsAsync.value!;
+                  if (transactions.isEmpty) {
+                    return SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          top: AppSizes.h(64),
+                          bottom: AppSizes.h(40),
+                        ),
+                        child: Center(
+                          child: Text(
+                            'No transactions today',
+                            style: AppTextStyles.body(
+                              context,
+                              color: AppColors.getTextMuted(context),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+                  return SliverList(
+                    delegate: SliverChildBuilderDelegate((context, index) {
+                      final t = transactions[index];
+                      return _buildTransactionCard(context, t);
+                    }, childCount: transactions.length),
+                  );
+                }
+                return const SliverToBoxAdapter(
+                  child: Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24.0),
+                      child: CircularProgressIndicator(),
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
               error: (err, _) => SliverToBoxAdapter(
                 child: Center(
                   child: Padding(
@@ -763,6 +765,7 @@ class DashboardScreen extends HookConsumerWidget {
 
   Widget _buildTransactionCard(BuildContext context, TransactionModel t) {
     return ExpandableTransactionCard(
+      key: ValueKey(t.id),
       transaction: t,
       margin: EdgeInsets.symmetric(
         horizontal: AppSizes.w8,

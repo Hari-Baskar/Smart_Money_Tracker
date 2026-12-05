@@ -36,6 +36,19 @@ class FinzoSmsReceiver : BroadcastReceiver() {
             }
 
             if (fullBody.isNotEmpty()) {
+                val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                val consented = prefs.getBoolean("flutter.sms_disclosure_consented", false) ||
+                    prefs.getBoolean("flutter.sms_consent", false)
+                val isSmsReadingEnabled = if (prefs.contains("flutter.sms_reading_enabled")) {
+                    prefs.getBoolean("flutter.sms_reading_enabled", true)
+                } else {
+                    true
+                }
+                if (!consented || !isSmsReadingEnabled) {
+                    Log.d("FINZO_SMS", "Skipping native SMS processing: consent/setting disabled.")
+                    return
+                }
+
                 val parsedTxn = SmsParser.parse(
                     smsBody = fullBody,
                     sender = sender,
@@ -60,61 +73,68 @@ class FinzoSmsReceiver : BroadcastReceiver() {
                     
                     db.close()
                     
-                    // Insert temporary transaction for instant UI response
+                    // Insert temporary transaction for instant UI response if local DB already exists
                     try {
-                        val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
                         val uid = prefs.getString("flutter.current_user_uid", null)
                         if (uid != null) {
-                            val transDbPath = context.getDatabasePath("transactions_$uid.db").absolutePath
-                            val transDb = SQLiteDatabase.openOrCreateDatabase(transDbPath, null)
-                            
-                            val isoDate = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS").apply { 
-                                timeZone = java.util.TimeZone.getTimeZone("UTC") 
-                            }.format(java.util.Date(timestamp))
+                            val transDbFile = context.getDatabasePath("transactions_$uid.db")
+                            if (transDbFile.exists()) {
+                                val transDb = SQLiteDatabase.openDatabase(
+                                    transDbFile.absolutePath,
+                                    null,
+                                    SQLiteDatabase.OPEN_READWRITE
+                                )
+                                
+                                val isoDate = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", java.util.Locale.US).apply { 
+                                    timeZone = java.util.TimeZone.getDefault() 
+                                }.format(java.util.Date(timestamp))
 
-                            var finalCategory = parsedTxn.category
-                            var finalSubcategory = "General"
-                            if (parsedTxn.merchant.isNotBlank() && parsedTxn.merchant != "-" && (finalCategory == "Other" || finalCategory == "Unknown")) {
-                                try {
-                                    val cursor = transDb.rawQuery(
-                                        "SELECT category, subcategory FROM transactions WHERE merchant = ? AND category NOT IN ('Other', 'Unknown') ORDER BY isEdited DESC, date DESC LIMIT 1",
-                                        arrayOf(parsedTxn.merchant)
-                                    )
-                                    if (cursor.moveToFirst()) {
-                                        finalCategory = cursor.getString(0) ?: parsedTxn.category
-                                        finalSubcategory = cursor.getString(1) ?: "General"
+                                var finalCategory = parsedTxn.category
+                                val finalSubcategory = "General"
+                                if (parsedTxn.merchant.isNotBlank() && parsedTxn.merchant != "-" && (finalCategory == "Other" || finalCategory == "Unknown")) {
+                                    try {
+                                        val cursor = transDb.rawQuery(
+                                            "SELECT category FROM transactions WHERE merchant = ? AND category NOT IN ('Other', 'Unknown') ORDER BY isEdited DESC, date DESC LIMIT 1",
+                                            arrayOf(parsedTxn.merchant)
+                                        )
+                                        if (cursor.moveToFirst()) {
+                                            finalCategory = cursor.getString(0) ?: parsedTxn.category
+                                        }
+                                        cursor.close()
+                                    } catch (e: Exception) {
+                                        Log.e("FINZO_SMS", "Error querying smart category mapping", e)
                                     }
-                                    cursor.close()
-                                } catch (e: Exception) {
-                                    Log.e("FINZO_SMS", "Error querying smart category mapping", e)
                                 }
-                            }
 
-                            val insertStmt = transDb.compileStatement(
-                                "INSERT OR REPLACE INTO transactions (id, amount, merchant, date, type, category, subcategory, rawSms, splits, isEdited, reference, bankId, paymentMethodId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                            )
-                            
-                            insertStmt.bindString(1, parsedTxn.id)
-                            insertStmt.bindDouble(2, parsedTxn.amount)
-                            insertStmt.bindString(3, parsedTxn.merchant)
-                            insertStmt.bindString(4, isoDate + "Z") 
-                            insertStmt.bindString(5, parsedTxn.type)
-                            insertStmt.bindString(6, finalCategory)
-                            insertStmt.bindString(7, finalSubcategory)
-                            insertStmt.bindString(8, fullBody)
-                            insertStmt.bindString(9, "[]")
-                            insertStmt.bindLong(10, 0)
-                            
-                            if (parsedTxn.reference != null) insertStmt.bindString(11, parsedTxn.reference) else insertStmt.bindNull(11)
-                            if (parsedTxn.bankId != null) insertStmt.bindString(12, parsedTxn.bankId) else insertStmt.bindNull(12)
-                            if (parsedTxn.paymentMethodId != null) insertStmt.bindString(13, parsedTxn.paymentMethodId) else insertStmt.bindNull(13)
-                            
-                            insertStmt.executeInsert()
-                            transDb.close()
+                                val insertStmt = transDb.compileStatement(
+                                    "INSERT OR REPLACE INTO transactions (id, amount, merchant, date, type, category, subcategory, rawSms, splits, isEdited, reference, bankId, paymentMethodId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                                )
+                                
+                                insertStmt.bindString(1, parsedTxn.id)
+                                insertStmt.bindDouble(2, parsedTxn.amount)
+                                insertStmt.bindString(3, parsedTxn.merchant)
+                                insertStmt.bindString(4, isoDate) 
+                                insertStmt.bindString(5, parsedTxn.type)
+                                insertStmt.bindString(6, finalCategory)
+                                insertStmt.bindString(7, finalSubcategory)
+                                insertStmt.bindString(8, fullBody)
+                                insertStmt.bindString(9, "[]")
+                                insertStmt.bindLong(10, 0)
+                                
+                                if (parsedTxn.reference != null) insertStmt.bindString(11, parsedTxn.reference) else insertStmt.bindNull(11)
+                                if (parsedTxn.bankId != null) insertStmt.bindString(12, parsedTxn.bankId) else insertStmt.bindNull(12)
+                                if (parsedTxn.paymentMethodId != null) insertStmt.bindString(13, parsedTxn.paymentMethodId) else insertStmt.bindNull(13)
+                                
+                                insertStmt.executeInsert()
+                                transDb.close()
+                            }
                         }
                     } catch (e: Exception) {
                         Log.e("FINZO_SMS", "Error inserting temp transaction", e)
                     }
+
+                    // Keep the 9:30 PM daily summary alarm & watchdog armed whenever an SMS wakes us up
+                    DailySummaryReceiver.scheduleNextAlarm(context)
                     
                     // Show immediate native notification ONLY if app is not in foreground
                     if (!isAppInForeground(context)) {

@@ -78,10 +78,10 @@ class LocalFirstTransactionRepository implements TransactionRepository {
       try {
         final ignoredData = await _remoteDataSource.getIgnoredTransactions(userId);
         if (ignoredData.isNotEmpty) {
-          for (var data in ignoredData) {
-            final ignored = IgnoredTransactionModel.fromMap(data);
-            await _localDataSource.saveIgnoredTransaction(userId, ignored);
-          }
+          final ignoredList = ignoredData
+              .map((data) => IgnoredTransactionModel.fromMap(data))
+              .toList();
+          await _localDataSource.saveIgnoredTransactionsBatch(userId, ignoredList);
           print('Restored ${ignoredData.length} ignored transactions from cloud.');
         }
       } catch (e) {
@@ -212,38 +212,36 @@ class LocalFirstTransactionRepository implements TransactionRepository {
 
   Future<void> _updateLocalReminderState(String userId) async {
     try {
-      final now = DateTime.now();
-      final startOfToday = DateTime(now.year, now.month, now.day);
-      final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
-      
-      final todayTransactions = await _localDataSource.getTransactionsInDateRange(
-        userId,
-        startOfToday,
-        endOfToday,
-      );
-      AnalyticsService.logLocalDbHit(action: 'read_reminder_state');
-
-      double totalExpense = 0.0;
-      double totalIncome = 0.0;
-      for (final t in todayTransactions) {
-        if (t.type == TransactionType.credit) {
-          totalIncome += t.amount;
-        } else {
-          totalExpense += t.amount;
-        }
-      }
-
-      await NotificationService.updateDailyReminderState(
-        totalIncome: totalIncome,
-        totalExpense: totalExpense,
-      );
+      await NotificationService.refreshTodayDailyReminder(userId);
     } catch (e) {
       print('Error updating local notification reminder state: $e');
     }
   }
 
   @override
-  Future<void> saveTransaction(String userId, TransactionModel transaction) async {
+  Future<void> saveTransactions(
+    String userId,
+    List<TransactionModel> transactions,
+  ) async {
+    if (transactions.isEmpty) return;
+    await Future.wait(
+      transactions.map(
+        (t) => _saveTransactionInternal(userId, t, refreshReminder: false),
+      ),
+    );
+    await _updateLocalReminderState(userId);
+  }
+
+  @override
+  Future<void> saveTransaction(String userId, TransactionModel transaction) {
+    return _saveTransactionInternal(userId, transaction, refreshReminder: true);
+  }
+
+  Future<void> _saveTransactionInternal(
+    String userId,
+    TransactionModel transaction, {
+    required bool refreshReminder,
+  }) async {
     // Auto-clear local SharedPreferences cache when the day changes (New Day reset)
     final todayStr = "${DateTime.now().year}-${DateTime.now().month}-${DateTime.now().day}";
     final lastSavedDate = await _localDataSource.getString('last_saved_date');
@@ -272,7 +270,9 @@ class LocalFirstTransactionRepository implements TransactionRepository {
       }).catchError((e) {
         print('Error syncing edit write to Firestore: $e');
       });
-      await _updateLocalReminderState(userId);
+      if (refreshReminder) {
+        await _updateLocalReminderState(userId);
+      }
       return;
     }
 
@@ -322,7 +322,9 @@ class LocalFirstTransactionRepository implements TransactionRepository {
       _userBankRepo.addBankId(userId, transaction.bankId!).catchError((_) {});
     }
 
-    await _updateLocalReminderState(userId);
+    if (refreshReminder) {
+      await _updateLocalReminderState(userId);
+    }
   }
 
   bool _isGenericMerchant(String merchant) {
@@ -433,10 +435,10 @@ class LocalFirstTransactionRepository implements TransactionRepository {
     try {
       final ignoredData = await _remoteDataSource.getIgnoredTransactions(userId);
       if (ignoredData.isNotEmpty) {
-        for (var data in ignoredData) {
-          final ignored = IgnoredTransactionModel.fromMap(data);
-          await _localDataSource.saveIgnoredTransaction(userId, ignored);
-        }
+        final ignoredList = ignoredData
+            .map((data) => IgnoredTransactionModel.fromMap(data))
+            .toList();
+        await _localDataSource.saveIgnoredTransactionsBatch(userId, ignoredList);
         print('Fetched and saved ${ignoredData.length} ignored transactions from cloud in background.');
       }
     } catch (e) {

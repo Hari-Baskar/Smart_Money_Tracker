@@ -350,9 +350,10 @@ class TransactionDetailScreen extends HookConsumerWidget {
 
         final repository = ref.read(transactionRepositoryProvider);
 
-        String getMappedCategoryId(String catName) => catName;
+        String getMappedCategoryId(String catName) =>
+            catName.isNotEmpty ? catName : 'Other';
         String getMappedSubcategoryId(String catName, String subName) =>
-            subName;
+            subName.isNotEmpty ? subName : 'General';
 
         final mappedCategoryId = getMappedCategoryId(selectedCategory.value);
         final mappedSubcategoryId = getMappedSubcategoryId(
@@ -419,6 +420,7 @@ class TransactionDetailScreen extends HookConsumerWidget {
           Navigator.pop(context);
         }
       } catch (e) {
+        debugPrint('Error saving transaction in TransactionDetailScreen: $e');
         if (isMounted()) {
           AppToast.show(context, AppToastMessages.error, isError: true);
         }
@@ -1069,7 +1071,7 @@ class TransactionDetailScreen extends HookConsumerWidget {
                   Text(
                     DateFormat(
                       'MMM dd, yyyy • hh:mm a',
-                    ).format(selectedDate.value),
+                    ).format(selectedDate.value.toLocal()),
                     style: AppTextStyles.body(context),
                   ),
                 ],

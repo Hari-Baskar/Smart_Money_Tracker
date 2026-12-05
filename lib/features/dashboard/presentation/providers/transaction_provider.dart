@@ -86,9 +86,7 @@ class TransactionSyncNotifier extends AsyncNotifier<void> {
     try {
       final transactions = await smsService.fetchRecentTransactions(userId);
       if (transactions.isNotEmpty) {
-        await Future.wait(
-          transactions.map((t) => repository.saveTransaction(userId, t)),
-        );
+        await repository.saveTransactions(userId, transactions);
       }
     } catch (e) {
       print('Sync Error: $e');
@@ -111,7 +109,7 @@ class TransactionSyncNotifier extends AsyncNotifier<void> {
     }
   }
 
-  Future<void> sync() async {
+  Future<void> sync({bool isBackground = false}) async {
     final authState = ref.read(authStateProvider);
     final userId = authState.value?.id;
     if (userId != null) {
@@ -128,9 +126,13 @@ class TransactionSyncNotifier extends AsyncNotifier<void> {
         return;
       }
 
-      state = const AsyncLoading();
+      if (!isBackground) {
+        state = const AsyncLoading();
+      }
       await _syncAndListen(userId);
-      state = const AsyncData(null);
+      if (!isBackground) {
+        state = const AsyncData(null);
+      }
     }
   }
 
@@ -171,9 +173,7 @@ class TransactionSyncNotifier extends AsyncNotifier<void> {
         );
 
         if (transactions.isNotEmpty) {
-          await Future.wait(
-            transactions.map((t) => repository.saveTransaction(userId, t)),
-          );
+          await repository.saveTransactions(userId, transactions);
         }
       } catch (e) {
         print('Yesterday Sync Error: $e');
@@ -228,9 +228,7 @@ class TransactionSyncNotifier extends AsyncNotifier<void> {
         );
 
         if (transactions.isNotEmpty) {
-          await Future.wait(
-            transactions.map((t) => repository.saveTransaction(userId, t)),
-          );
+          await repository.saveTransactions(userId, transactions);
         }
       } catch (e) {
         print('This Month Sync Error: $e');
@@ -281,9 +279,7 @@ class TransactionSyncNotifier extends AsyncNotifier<void> {
         );
 
         if (transactions.isNotEmpty) {
-          await Future.wait(
-            transactions.map((t) => repository.saveTransaction(userId, t)),
-          );
+          await repository.saveTransactions(userId, transactions);
         }
       } catch (e) {
         print('Sync By Date Error: $e');

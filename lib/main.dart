@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -47,27 +48,24 @@ void main() async {
     return true;
   };
 
-  // Enable Analytics collection
-  await FirebaseAnalytics.instance.setAnalyticsCollectionEnabled(true);
+  // Run fast local initializations in parallel to avoid delaying the first frame
+  final results = await Future.wait<dynamic>([
+    SharedPreferences.getInstance(),
+    NotificationService.initialize(),
+    TimeService.initialize(),
+  ]);
+  final prefs = results[0] as SharedPreferences;
 
-  await MobileAds.instance.initialize();
-
-  // Register the user's testing device ID to safely receive test ads and prevent request throttling
-  await MobileAds.instance.updateRequestConfiguration(
-    RequestConfiguration(testDeviceIds: ['0869EF69D9511E89ABA62D71853EEE12']),
+  // Defer non-critical / network-heavy SDK initializations so splash renders immediately
+  unawaited(FirebaseAnalytics.instance.setAnalyticsCollectionEnabled(true));
+  unawaited(
+    MobileAds.instance.initialize().then((_) {
+      return MobileAds.instance.updateRequestConfiguration(
+        RequestConfiguration(testDeviceIds: ['0869EF69D9511E89ABA62D71853EEE12']),
+      );
+    }),
   );
-
-  // Initialize notification listener
-  await NotificationService.initialize();
-
-  // Initialize TimeService for trusted real-world network time
-  await TimeService.initialize();
-
-  // Initialize FCM
-  await FCMService.initialize();
-
-  // Initialize SharedPreferences
-  final prefs = await SharedPreferences.getInstance();
+  unawaited(FCMService.initialize());
 
   // Process any pending native SMS caught while app was killed
   final user = FirebaseAuth.instance.currentUser;
@@ -97,6 +95,17 @@ class ExpenseTrackerApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
     final settings = ref.watch(settingsProvider);
+    final isLight = settings.themeMode == 'light';
+
+    SystemChrome.setSystemUIOverlayStyle(
+      SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness:
+            isLight ? Brightness.dark : Brightness.light,
+      ),
+    );
 
     return ScreenUtilInit(
       designSize: const Size(360, 690),
@@ -108,7 +117,7 @@ class ExpenseTrackerApp extends ConsumerWidget {
           debugShowCheckedModeBanner: false,
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
-          themeMode: _getThemeMode(settings.themeMode),
+          themeMode: isLight ? ThemeMode.light : ThemeMode.dark,
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,
@@ -124,17 +133,5 @@ class ExpenseTrackerApp extends ConsumerWidget {
         );
       },
     );
-  }
-
-  ThemeMode _getThemeMode(String mode) {
-    switch (mode) {
-      case 'light':
-        return ThemeMode.light;
-      case 'dark':
-        return ThemeMode.dark;
-      case 'system':
-      default:
-        return ThemeMode.system;
-    }
   }
 }

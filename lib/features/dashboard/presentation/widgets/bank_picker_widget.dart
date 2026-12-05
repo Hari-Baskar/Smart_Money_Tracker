@@ -177,12 +177,46 @@ class _BankBottomSheetState extends ConsumerState<_BankBottomSheet> {
     final allBanks = PaymentConstants.indianBanks;
     final selectedId = widget.selectedBankId.value;
 
+    // Watch transactions to derive recently used bank IDs in recency order
+    final transactionsAsync = ref.watch(transactionsProvider);
+    final transactions = transactionsAsync.value ?? const [];
+    final recentBankIds = <String>[];
+    for (final t in transactions) {
+      final bId = t.bankId;
+      if (bId != null && bId.isNotEmpty && !recentBankIds.contains(bId)) {
+        recentBankIds.add(bId);
+      }
+    }
+    for (final bId in userBankIds) {
+      if (!recentBankIds.contains(bId)) {
+        recentBankIds.add(bId);
+      }
+    }
+
     final standardBanksToShow = allBanks.where((bank) {
-      return userBankIds.contains(bank.id) || bank.id == selectedId;
+      return recentBankIds.contains(bank.id) || bank.id == selectedId;
     }).toList();
 
-    final showAll = _showAllBanks || standardBanksToShow.isEmpty;
-    final displayedBanks = showAll ? allBanks : standardBanksToShow;
+    standardBanksToShow.sort((a, b) {
+      final aIdx = recentBankIds.indexOf(a.id);
+      final bIdx = recentBankIds.indexOf(b.id);
+      if (aIdx != -1 && bIdx != -1) return aIdx.compareTo(bIdx);
+      if (aIdx != -1) return -1;
+      if (bIdx != -1) return 1;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+
+    final limitedBanksToShow = standardBanksToShow.take(3).toList();
+    if (selectedId != null &&
+        !limitedBanksToShow.any((b) => b.id == selectedId)) {
+      final selBank = allBanks.where((b) => b.id == selectedId).firstOrNull;
+      if (selBank != null) limitedBanksToShow.add(selBank);
+    }
+
+    final showAll = _showAllBanks ||
+        limitedBanksToShow.isEmpty ||
+        limitedBanksToShow.length >= allBanks.length;
+    final displayedBanks = showAll ? allBanks : limitedBanksToShow;
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.72,

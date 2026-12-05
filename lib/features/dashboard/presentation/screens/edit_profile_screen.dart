@@ -376,7 +376,10 @@ class EditProfileScreen extends HookConsumerWidget {
                       isLoading: isSaving.value,
                     ),
                   ),
-                  const BannerAdWidget(),
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: AppSizes.w12),
+                    child: const BannerAdWidget(),
+                  ),
                 ],
               ),
             )

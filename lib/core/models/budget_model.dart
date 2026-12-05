@@ -27,8 +27,8 @@ class BudgetModel {
     this.isStopped = false,
     this.isRecurring = true,
     DateTime? createdAt,
-  })  : id = id ?? const Uuid().v4(),
-        createdAt = createdAt ?? DateTime.now();
+  }) : id = id ?? const Uuid().v4(),
+       createdAt = createdAt ?? DateTime.now();
 
   Map<String, dynamic> toMap() {
     return {
@@ -57,11 +57,17 @@ class BudgetModel {
         (e) => e.name == map['period'],
         orElse: () => BudgetPeriod.monthly,
       ),
-      startDate: map['startDate'] != null ? DateTime.parse(map['startDate']) : null,
+      startDate: map['startDate'] != null
+          ? DateTime.parse(map['startDate'])
+          : null,
       endDate: map['endDate'] != null ? DateTime.parse(map['endDate']) : null,
       isStopped: map['isStopped'] == 1 || map['isStopped'] == true,
-      isRecurring: map['isRecurring'] == null ? true : (map['isRecurring'] == 1 || map['isRecurring'] == true),
-      createdAt: map['createdAt'] != null ? DateTime.parse(map['createdAt']) : DateTime.now(),
+      isRecurring: map['isRecurring'] == null
+          ? true
+          : (map['isRecurring'] == 1 || map['isRecurring'] == true),
+      createdAt: map['createdAt'] != null
+          ? DateTime.parse(map['createdAt'])
+          : DateTime.now(),
     );
   }
 
@@ -87,7 +93,9 @@ class BudgetModel {
       name: name ?? this.name,
       amount: amount ?? this.amount,
       categoryId: clearCategoryId ? null : (categoryId ?? this.categoryId),
-      subcategoryId: clearSubcategoryId ? null : (subcategoryId ?? this.subcategoryId),
+      subcategoryId: clearSubcategoryId
+          ? null
+          : (subcategoryId ?? this.subcategoryId),
       period: period ?? this.period,
       startDate: clearStartDate ? null : (startDate ?? this.startDate),
       endDate: clearEndDate ? null : (endDate ?? this.endDate),

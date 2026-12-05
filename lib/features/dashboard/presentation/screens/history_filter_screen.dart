@@ -10,8 +10,10 @@ import 'package:smart_money_tracker/core/theme/app_text_styles.dart';
 import 'package:smart_money_tracker/features/dashboard/presentation/providers/subcategory_provider.dart';
 import 'package:smart_money_tracker/features/dashboard/presentation/widgets/bank_picker_widget.dart';
 import 'package:smart_money_tracker/features/dashboard/presentation/widgets/payment_method_picker_widget.dart';
-import 'package:smart_money_tracker/features/dashboard/presentation/widgets/txn_category_picker_sheet.dart';
-import 'package:smart_money_tracker/features/dashboard/presentation/widgets/txn_subcategory_picker_sheet.dart';
+import 'package:smart_money_tracker/features/dashboard/presentation/widgets/multi_category_filter_sheet.dart';
+import 'package:smart_money_tracker/features/dashboard/presentation/widgets/multi_subcategory_filter_sheet.dart';
+import 'package:smart_money_tracker/features/dashboard/presentation/notifiers/category_notifier.dart';
+import 'package:smart_money_tracker/features/dashboard/presentation/notifiers/subcategory_notifier.dart';
 import 'package:smart_money_tracker/core/common/widgets/banner_ad_widget.dart';
 import 'package:smart_money_tracker/core/common/widgets/primary_button.dart';
 import 'package:smart_money_tracker/core/services/analytics_service.dart';
@@ -21,27 +23,42 @@ import 'package:smart_money_tracker/features/auth/presentation/providers/auth_pr
 // ── Filter state returned to the history screen ───────────────────────────────
 class HistoryFilterState {
   final DateTimeRange dateRange;
-  final String category;
-  final String subcategory;
+  final Set<String> categories;
+  final Set<String> subcategories;
   final String? bankId;
   final String? paymentMethodId;
   final TransactionType? transactionType;
 
-  const HistoryFilterState({
+  HistoryFilterState({
     required this.dateRange,
-    required this.category,
-    required this.subcategory,
+    Set<String>? categories,
+    Set<String>? subcategories,
+    String? category,
+    String? subcategory,
     this.bankId,
     this.paymentMethodId,
     this.transactionType,
-  });
+  })  : categories = (categories != null && categories.isNotEmpty)
+            ? categories
+            : (category != null && category != 'All' ? {category} : const {}),
+        subcategories = (subcategories != null && subcategories.isNotEmpty)
+            ? subcategories
+            : (subcategory != null && subcategory != 'All' ? {subcategory} : const {});
 
   bool get hasActiveFilters =>
-      category != 'All' ||
-      subcategory != 'All' ||
+      categories.isNotEmpty ||
+      subcategories.isNotEmpty ||
       bankId != null ||
       paymentMethodId != null ||
       transactionType != null;
+
+  String get category => categories.isEmpty
+      ? 'All'
+      : (categories.length == 1 ? categories.first : '${categories.length} Categories');
+
+  String get subcategory => subcategories.isEmpty
+      ? 'All'
+      : (subcategories.length == 1 ? subcategories.first : '${subcategories.length} Subcategories');
 }
 
 // ── History Filter Screen ────────────────────────────────────────────────────
@@ -71,8 +88,8 @@ class HistoryFilterScreen extends HookConsumerWidget {
 
     // ── Draft state (ValueNotifiers work directly with existing widgets) ──
     final dateRange = useState(initial.dateRange);
-    final category = useState(initial.category);
-    final subcategory = useState(initial.subcategory);
+    final categories = useState<Set<String>>(initial.categories);
+    final subcategories = useState<Set<String>>(initial.subcategories);
     final bankId = useState<String?>(initial.bankId);
     final paymentMethodId = useState<String?>(initial.paymentMethodId);
     final transactionType = useState<TransactionType?>(initial.transactionType);
@@ -85,40 +102,65 @@ class HistoryFilterScreen extends HookConsumerWidget {
       return null;
     }, const []);
 
-    // Reset subcategory when category changes
-    useEffect(() {
-      subcategory.value = 'All';
-      return null;
-    }, [category.value]);
+    final categoriesAsync = ref.watch(categoriesProvider);
+    final allCategories =
+        categoriesAsync.value ?? CategoryNotifier.defaultCategories;
 
     final subcategoriesAsync = ref.watch(subcategoriesProvider);
+    final allSubcategories =
+        subcategoriesAsync.value ?? SubcategoryNotifier.defaultSubcategories;
+
+    // Prune subcategories when categories change
+    useEffect(() {
+      if (categories.value.isNotEmpty) {
+        final allowedCategoryIds =
+            categories.value.map((c) => c.toLowerCase()).toSet();
+        final pruned = subcategories.value.where((subKey) {
+          if (subKey.contains(':')) {
+            final catPart = subKey.split(':')[0].toLowerCase();
+            return allowedCategoryIds.contains(catPart);
+          } else {
+            return allSubcategories.any((s) =>
+                (s.id.toLowerCase() == subKey.toLowerCase() ||
+                    s.name.toLowerCase() == subKey.toLowerCase()) &&
+                allowedCategoryIds.contains(s.parentCategoryId.toLowerCase()));
+          }
+        }).toSet();
+        if (pruned.length != subcategories.value.length) {
+          subcategories.value = pruned;
+        }
+      }
+      return null;
+    }, [categories.value]);
 
     // ── Active filter count ───────────────────────────────────────────────
     final activeCount = [
-      category.value != 'All',
-      subcategory.value != 'All',
+      categories.value.isNotEmpty,
+      subcategories.value.isNotEmpty,
       bankId.value != null,
       paymentMethodId.value != null,
       transactionType.value != null,
     ].where((v) => v).length;
 
-    String subcategoryLabel = subcategory.value;
-    if (subcategory.value != 'All' && subcategoriesAsync.hasValue) {
-      final match = subcategoriesAsync.value!
-          .where((s) => s.id == subcategory.value)
-          .firstOrNull;
-      if (match != null) {
-        subcategoryLabel = match.name;
-      }
+    String categoryLabel = 'All';
+    if (categories.value.length == 1) {
+      final singleId = categories.value.first;
+      final match = allCategories.where((c) => c.id == singleId).firstOrNull;
+      categoryLabel = match?.name ?? singleId;
+    } else if (categories.value.length > 1) {
+      categoryLabel = '${categories.value.length} Categories';
     }
 
-    String categoryLabel = category.value;
-    if (category.value != 'All') {
-      final categories = ref.read(categoriesProvider).value ?? const [];
-      final match = categories.where((c) => c.id == category.value).firstOrNull;
-      if (match != null) {
-        categoryLabel = match.name;
-      }
+    String subcategoryLabel = 'All';
+    if (subcategories.value.length == 1) {
+      final single = subcategories.value.first;
+      final singleId = single.contains(':') ? single.split(':').last : single;
+      final match = allSubcategories
+          .where((s) => s.id == singleId || s.name == singleId)
+          .firstOrNull;
+      subcategoryLabel = match?.name ?? singleId;
+    } else if (subcategories.value.length > 1) {
+      subcategoryLabel = '${subcategories.value.length} Subcategories';
     }
 
     // ── Handlers ─────────────────────────────────────────────────────────
@@ -226,13 +268,14 @@ class HistoryFilterScreen extends HookConsumerWidget {
         context: context,
         backgroundColor: AppColors.transparent,
         isScrollControlled: true,
-        builder: (_) => TxnCategoryPickerSheet(
-          selectedCategory: category,
-          selectedSubcategory: subcategory,
+        builder: (_) => MultiCategoryFilterSheet(
+          initialSelected: categories.value,
           isIncome: transactionType.value == TransactionType.credit
               ? true
               : (transactionType.value == TransactionType.debit ? false : null),
-          showAllOption: true,
+          onApply: (selected) {
+            categories.value = selected;
+          },
         ),
       );
     }
@@ -242,13 +285,15 @@ class HistoryFilterScreen extends HookConsumerWidget {
         context: context,
         backgroundColor: AppColors.transparent,
         isScrollControlled: true,
-        builder: (_) => TxnSubcategoryPickerSheet(
-          selectedSubcategory: subcategory,
-          parentCategory: category.value,
+        builder: (_) => MultiSubcategoryFilterSheet(
+          selectedCategories: categories.value,
+          initialSelected: subcategories.value,
           isIncome: transactionType.value == TransactionType.credit
               ? true
               : (transactionType.value == TransactionType.debit ? false : null),
-          showAllOption: true,
+          onApply: (selected) {
+            subcategories.value = selected;
+          },
         ),
       );
     }
@@ -284,8 +329,8 @@ class HistoryFilterScreen extends HookConsumerWidget {
         Navigator.of(context).pop(
           HistoryFilterState(
             dateRange: dateRange.value,
-            category: category.value,
-            subcategory: subcategory.value,
+            categories: categories.value,
+            subcategories: subcategories.value,
             bankId: bankId.value,
             paymentMethodId: paymentMethodId.value,
             transactionType: transactionType.value,
@@ -300,8 +345,8 @@ class HistoryFilterScreen extends HookConsumerWidget {
         start: DateTime(now.year, now.month, 1),
         end: now,
       );
-      category.value = 'All';
-      subcategory.value = 'All';
+      categories.value = {};
+      subcategories.value = {};
       bankId.value = null;
       paymentMethodId.value = null;
       transactionType.value = null;
@@ -368,21 +413,21 @@ class HistoryFilterScreen extends HookConsumerWidget {
                 _buildTypePicker(
                   context,
                   transactionType,
-                  category,
-                  subcategory,
+                  categories,
+                  subcategories,
                 ),
                 _buildCategoryPicker(
                   context,
                   ref,
-                  category,
+                  categories,
                   categoryLabel,
                   showCategorySheet,
                 ),
                 _buildSubcategoryPicker(
                   context,
                   ref,
-                  category,
-                  subcategory,
+                  categories,
+                  subcategories,
                   subcategoryLabel,
                   showSubcategorySheet,
                 ),
@@ -514,8 +559,8 @@ class HistoryFilterScreen extends HookConsumerWidget {
   Widget _buildTypePicker(
     BuildContext context,
     ValueNotifier<TransactionType?> selectedType,
-    ValueNotifier<String> selectedCategory,
-    ValueNotifier<String> selectedSubcategory,
+    ValueNotifier<Set<String>> selectedCategories,
+    ValueNotifier<Set<String>> selectedSubcategories,
   ) {
     final isIncome = selectedType.value == TransactionType.credit;
     final isAll = selectedType.value == null;
@@ -582,7 +627,7 @@ class HistoryFilterScreen extends HookConsumerWidget {
                     ListTile(
                       leading: Container(
                         padding: EdgeInsets.all(AppSizes.r8),
-                        decoration: BoxDecoration(
+                        decoration: const BoxDecoration(
                           color: Colors.amber,
                           shape: BoxShape.circle,
                         ),
@@ -597,7 +642,7 @@ class HistoryFilterScreen extends HookConsumerWidget {
                         style: AppTextStyles.body(modalContext),
                       ),
                       trailing: isAll
-                          ? Icon(Icons.check_rounded, color: Colors.amber)
+                          ? const Icon(Icons.check_rounded, color: Colors.amber)
                           : null,
                       onTap: () {
                         if (selectedType.value != null) {
@@ -634,8 +679,8 @@ class HistoryFilterScreen extends HookConsumerWidget {
                       onTap: () {
                         if (selectedType.value != TransactionType.debit) {
                           selectedType.value = TransactionType.debit;
-                          selectedCategory.value = 'All';
-                          selectedSubcategory.value = 'All';
+                          selectedCategories.value = {};
+                          selectedSubcategories.value = {};
                         }
                         Navigator.pop(modalContext);
                       },
@@ -668,8 +713,8 @@ class HistoryFilterScreen extends HookConsumerWidget {
                       onTap: () {
                         if (selectedType.value != TransactionType.credit) {
                           selectedType.value = TransactionType.credit;
-                          selectedCategory.value = 'All';
-                          selectedSubcategory.value = 'All';
+                          selectedCategories.value = {};
+                          selectedSubcategories.value = {};
                         }
                         Navigator.pop(modalContext);
                       },
@@ -727,17 +772,21 @@ class HistoryFilterScreen extends HookConsumerWidget {
   Widget _buildCategoryPicker(
     BuildContext context,
     WidgetRef ref,
-    ValueNotifier<String> selectedCategory,
+    ValueNotifier<Set<String>> selectedCategories,
     String categoryLabel,
     VoidCallback onTap,
   ) {
-    final catColor = selectedCategory.value == 'All'
+    final catColor = selectedCategories.value.isEmpty
         ? Colors.amber
-        : AppColors.getCategoryColor(selectedCategory.value);
+        : (selectedCategories.value.length == 1
+            ? AppColors.getCategoryColor(selectedCategories.value.first)
+            : AppColors.primary);
 
-    final icon = selectedCategory.value == 'All'
+    final icon = selectedCategories.value.isEmpty
         ? Icons.category_rounded
-        : AppColors.getCategoryIcon(selectedCategory.value);
+        : (selectedCategories.value.length == 1
+            ? AppColors.getCategoryIcon(selectedCategories.value.first)
+            : Icons.category_rounded);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -771,10 +820,10 @@ class HistoryFilterScreen extends HookConsumerWidget {
                   ),
                   SizedBox(height: AppSizes.h(2)),
                   Text(
-                    categoryLabel.length > 13
-                        ? '${categoryLabel.substring(0, 11)}...'
-                        : categoryLabel,
+                    categoryLabel,
                     style: AppTextStyles.body(context),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
@@ -795,70 +844,69 @@ class HistoryFilterScreen extends HookConsumerWidget {
   Widget _buildSubcategoryPicker(
     BuildContext context,
     WidgetRef ref,
-    ValueNotifier<String> selectedCategory,
-    ValueNotifier<String> selectedSubcategory,
+    ValueNotifier<Set<String>> selectedCategories,
+    ValueNotifier<Set<String>> selectedSubcategories,
     String subcategoryLabel,
     VoidCallback onTap,
   ) {
-    final catColor = selectedCategory.value == 'All'
+    final catColor = selectedCategories.value.isEmpty
         ? Colors.amber
-        : AppColors.getCategoryColor(selectedCategory.value);
+        : (selectedCategories.value.length == 1
+            ? AppColors.getCategoryColor(selectedCategories.value.first)
+            : AppColors.primary);
 
-    return Opacity(
-      opacity: selectedCategory.value == 'All' ? 0.4 : 1.0,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: selectedCategory.value == 'All' ? null : onTap,
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: AppSizes.h12),
-          child: Row(
-            children: [
-              Container(
-                width: AppSizes.r(36),
-                height: AppSizes.r(36),
-                decoration: BoxDecoration(
-                  color: catColor,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.subdirectory_arrow_right_rounded,
-                  color: Colors.white,
-                  size: AppSizes.r20,
-                ),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: AppSizes.h12),
+        child: Row(
+          children: [
+            Container(
+              width: AppSizes.r(36),
+              height: AppSizes.r(36),
+              decoration: BoxDecoration(
+                color: catColor,
+                shape: BoxShape.circle,
               ),
-              SizedBox(width: AppSizes.w16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Subcategory',
-                      style: AppTextStyles.body(
-                        context,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onSurfaceVariant.withOpacity(0.7),
-                      ),
-                    ),
-                    SizedBox(height: AppSizes.h(2)),
-                    Text(
-                      selectedCategory.value == 'All'
-                          ? 'Select a category first'
-                          : subcategoryLabel,
-                      style: AppTextStyles.body(context),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.keyboard_arrow_right_rounded,
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurfaceVariant.withOpacity(0.5),
+              child: Icon(
+                Icons.subdirectory_arrow_right_rounded,
+                color: Colors.white,
                 size: AppSizes.r20,
               ),
-            ],
-          ),
+            ),
+            SizedBox(width: AppSizes.w16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Subcategory',
+                    style: AppTextStyles.body(
+                      context,
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.onSurfaceVariant.withOpacity(0.7),
+                    ),
+                  ),
+                  SizedBox(height: AppSizes.h(2)),
+                  Text(
+                    subcategoryLabel,
+                    style: AppTextStyles.body(context),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.keyboard_arrow_right_rounded,
+              color: Theme.of(
+                context,
+              ).colorScheme.onSurfaceVariant.withOpacity(0.5),
+              size: AppSizes.r20,
+            ),
+          ],
         ),
       ),
     );

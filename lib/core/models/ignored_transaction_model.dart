@@ -27,7 +27,7 @@ class IgnoredTransactionModel {
     return IgnoredTransactionModel(
       id: map['id'] ?? '',
       rawSms: map['rawSms'] ?? '',
-      date: DateTime.parse(map['date']),
+      date: DateTime.parse(map['date']).toLocal(),
       amount: (map['amount'] ?? 0.0).toDouble(),
       merchant: map['merchant'] ?? '',
     );

@@ -8,6 +8,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../firebase_options.dart';
 import '../models/transaction_model.dart';
@@ -67,15 +68,6 @@ class NotificationService {
       }
 
       // Check Notification Listener Permission (special permission)
-      bool granted = await NotificationListenerService.isPermissionGranted();
-
-      log("Permission: $granted");
-
-      NotificationListenerService.notificationsStream.listen((event) {
-        log("EVENT FOUND");
-        log(event.toString());
-      });
-
       bool listenerStatus =
           await NotificationListenerService.isPermissionGranted();
       if (!listenerStatus && forceRequest) {
@@ -186,6 +178,7 @@ class NotificationService {
             'Transaction saved from Payment App Notification: ${mappedTxn.amount} ${mappedTxn.merchant} (${mappedTxn.category})',
           );
           await showBackgroundTransactionNotification(mappedTxn);
+          await refreshTodayDailyReminder(uid);
         }
       }
     } catch (e) {
@@ -286,6 +279,73 @@ class NotificationService {
     }
   }
 
+  static Future<void> refreshTodayDailyReminder([String? userId]) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final isEnabled = prefs.getBool('is_daily_reminder_enabled') ?? true;
+      if (!isEnabled) {
+        await cancelDailyReminder();
+        return;
+      }
+
+      if (Platform.isAndroid) {
+        await _clearLegacyFlutterDailyReminderIfPending();
+        try {
+          await const MethodChannel('com.smart_money_tracker/daily_summary')
+              .invokeMethod('scheduleDailySummary');
+        } catch (_) {}
+        return;
+      }
+
+      String? effectiveUid = userId;
+      if (effectiveUid == null || effectiveUid.isEmpty) {
+        final user = FirebaseAuth.instance.currentUser;
+        effectiveUid = user?.uid ?? prefs.getString('current_user_uid');
+      }
+
+      double totalIncome = 0.0;
+      double totalExpense = 0.0;
+
+      if (effectiveUid != null && effectiveUid.isNotEmpty) {
+        final now = DateTime.now();
+        final startOfToday = DateTime(now.year, now.month, now.day);
+        final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+
+        final todayTransactions =
+            await LocalDatabaseHelper.instance.getTransactionsInDateRange(
+              effectiveUid,
+              startOfToday,
+              endOfToday,
+            );
+
+        for (final t in todayTransactions) {
+          if (t.type == TransactionType.credit) {
+            totalIncome += t.amount;
+          } else {
+            totalExpense += t.amount;
+          }
+        }
+      }
+
+      await updateDailyReminderState(
+        totalIncome: totalIncome,
+        totalExpense: totalExpense,
+      );
+    } catch (e) {
+      log('Error refreshing today daily reminder: $e');
+    }
+  }
+
+  static Future<void> _clearLegacyFlutterDailyReminderIfPending() async {
+    try {
+      final pending = await _localNotifications.pendingNotificationRequests();
+      if (pending.any((req) => req.id == 100)) {
+        await _localNotifications.cancel(id: 100);
+        log('Cleared legacy Flutter local notification id 100');
+      }
+    } catch (_) {}
+  }
+
   static Future<void> updateDailyReminderState({
     double totalIncome = 0.0,
     double totalExpense = 0.0,
@@ -294,53 +354,63 @@ class NotificationService {
       final prefs = await SharedPreferences.getInstance();
       final isEnabled = prefs.getBool('is_daily_reminder_enabled') ?? true;
 
-      // Cancel existing reminder first
-      await cancelDailyReminder();
-
       if (!isEnabled) {
+        await cancelDailyReminder();
         log('Daily summary notification is disabled in settings.');
         return;
       }
+
+      // On Android, DailySummaryReceiver + DailySummaryWorker is the single source of truth
+      // and queries live SQLite totals right at 9:30 PM. Avoid scheduling a duplicate/conflicting
+      // Flutter one-shot alarm on ID 100.
+      if (Platform.isAndroid) {
+        await _clearLegacyFlutterDailyReminderIfPending();
+        try {
+          await const MethodChannel('com.smart_money_tracker/daily_summary')
+              .invokeMethod('scheduleDailySummary');
+        } catch (_) {}
+        log('Native daily summary alarm & watchdog scheduled for 9:30 PM');
+        return;
+      }
+
+      // Cancel existing reminder first on non-Android platforms
+      await _localNotifications.cancel(id: 100);
 
       const int hour = 21; // 9:30 PM
       const int minute = 30;
 
       final now = DateTime.now();
-
-      // Check if the scheduled time has already passed today
-      DateTime localSchedule = DateTime(
+      final todayScheduled = DateTime(
         now.year,
         now.month,
         now.day,
         hour,
         minute,
       );
-      if (now.isAfter(localSchedule)) {
-        localSchedule = localSchedule.add(const Duration(days: 1));
-      }
 
-      // Convert the local schedule exactly to UTC to bypass tz timezone mapping issues
-      final utcSchedule = localSchedule.toUtc();
-      final tz.TZDateTime scheduledDate = tz.TZDateTime.utc(
-        utcSchedule.year,
-        utcSchedule.month,
-        utcSchedule.day,
-        utcSchedule.hour,
-        utcSchedule.minute,
-      );
+      final bool isPastTodayTarget = now.isAfter(todayScheduled);
+      
+      // If 9:30 PM already passed today, schedule for tomorrow 9:30 PM with zeroed/neutral figures
+      // so today's figures aren't wrongly displayed tomorrow
+      final DateTime targetTime = isPastTodayTarget
+          ? todayScheduled.add(const Duration(days: 1))
+          : todayScheduled;
+
+      final double effectiveIncome = isPastTodayTarget ? 0.0 : totalIncome;
+      final double effectiveExpense = isPastTodayTarget ? 0.0 : totalExpense;
 
       String title = 'Daily Summary';
-
-      final String formattedIncome = AppColors.formatShortAmount(totalIncome);
-      final String formattedExpense = AppColors.formatShortAmount(totalExpense);
-
       String body;
-      if (totalIncome > 0 && totalExpense > 0) {
+
+      final String formattedIncome = AppColors.formatShortAmount(effectiveIncome);
+      final String formattedExpense = AppColors.formatShortAmount(effectiveExpense);
+
+      if (effectiveIncome > 0 && effectiveExpense > 0) {
         body =
             'Today\'s Total: Income ₹$formattedIncome • Expense ₹$formattedExpense';
-      } else if (totalExpense > 0) {
+      } else if (effectiveExpense > 0) {
         body = 'Today\'s Total Expense: ₹$formattedExpense';
-      } else if (totalIncome > 0) {
+      } else if (effectiveIncome > 0) {
         body = 'Today\'s Total Income: ₹$formattedIncome';
       } else {
         title = 'Did you spend anything today?';
@@ -360,7 +430,10 @@ class NotificationService {
         android: androidNotificationDetails,
       );
 
-      // Schedule the repeating zoned notification
+      // Use local timezone location for accurate scheduling
+      final tz.TZDateTime scheduledDate = tz.TZDateTime.from(targetTime, tz.local);
+
+      // Schedule one-shot exact notification (not repeating with stale text)
       await _localNotifications.zonedSchedule(
         id: 100, // ID for daily summary
         title: title,
@@ -368,11 +441,10 @@ class NotificationService {
         scheduledDate: scheduledDate,
         notificationDetails: notificationDetails,
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        matchDateTimeComponents: DateTimeComponents.time,
       );
 
       log(
-        'Local daily summary scheduled for 9:30 PM. Next alarm: $scheduledDate ($title: $body)',
+        'Local daily summary scheduled for $targetTime ($title: $body)',
       );
     } catch (e) {
       log('Error updating local daily summary state: $e');
@@ -382,6 +454,12 @@ class NotificationService {
   static Future<void> cancelDailyReminder() async {
     try {
       await _localNotifications.cancel(id: 100);
+      if (Platform.isAndroid) {
+        try {
+          await const MethodChannel('com.smart_money_tracker/daily_summary')
+              .invokeMethod('cancelDailySummary');
+        } catch (_) {}
+      }
       log('Cancelled local daily summary notification');
     } catch (e) {
       log('Error cancelling local daily summary notification: $e');

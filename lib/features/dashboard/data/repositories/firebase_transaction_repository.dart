@@ -32,6 +32,15 @@ class FirebaseTransactionRepository implements TransactionRepository {
   }
 
   @override
+  Future<void> saveTransactions(
+    String userId,
+    List<TransactionModel> transactions,
+  ) async {
+    if (transactions.isEmpty) return;
+    await Future.wait(transactions.map((t) => saveTransaction(userId, t)));
+  }
+
+  @override
   Future<void> saveTransaction(
     String userId,
     TransactionModel transaction,

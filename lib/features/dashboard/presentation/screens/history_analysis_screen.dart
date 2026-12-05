@@ -10,11 +10,13 @@ import 'package:smart_money_tracker/core/constants/app_sizes.dart';
 class HistoryAnalysisScreen extends HookConsumerWidget {
   final List<TransactionModel> transactions;
   final DateTimeRange dateRange;
+  final String title;
 
   const HistoryAnalysisScreen({
     super.key,
     required this.transactions,
     required this.dateRange,
+    this.title = 'Analysis',
   });
 
   @override
@@ -29,7 +31,7 @@ class HistoryAnalysisScreen extends HookConsumerWidget {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
-          'Analysis',
+          title,
           style: AppTextStyles.subHeading(
             context,
           ).copyWith(fontWeight: FontWeight.bold),

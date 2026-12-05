@@ -35,6 +35,7 @@ class AppColors {
   static const Color surfaceContainerDark = Color(
     0xFF3C3C3C,
   ); // For raised elements/borders
+  static const Color surfaceDarkContainer = surfaceContainerDark;
   static const Color textDark = Color(
     0xFFA8A8A8, // High contrast white for main text
   );

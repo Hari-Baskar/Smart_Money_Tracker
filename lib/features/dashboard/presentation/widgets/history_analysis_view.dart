@@ -49,7 +49,9 @@ class HistoryAnalysisView extends HookConsumerWidget {
 
     String resolveSubcategory(String id) {
       final match = subcategories.where((s) => s.id == id).firstOrNull;
-      return match?.name ?? id;
+      if (match != null) return match.name;
+      if (id.startsWith('sub_')) return 'General';
+      return id;
     }
 
     bool isSingleCategory(List<TransactionModel> txns) {

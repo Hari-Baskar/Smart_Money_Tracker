@@ -161,6 +161,7 @@ class ExpenseScreen extends HookConsumerWidget {
                             horizontal: AppSizes.w12,
                           ),
                           child: ExpandableTransactionCard(
+                            key: ValueKey(txn.id),
                             transaction: txn,
                             isGrouped: true,
                             margin: EdgeInsets.symmetric(vertical: AppSizes.h4),

@@ -67,7 +67,7 @@ class AppTheme {
 
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: AppColors.surfaceContainerLowestLight,
-        selectedItemColor: AppColors.primary,
+        selectedItemColor: AppColors.success,
         unselectedItemColor: AppColors.textMutedLight,
         showSelectedLabels: true,
         showUnselectedLabels: true,
@@ -138,7 +138,7 @@ class AppTheme {
 
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: AppColors.surfaceContainerLowestDark,
-        selectedItemColor: AppColors.primary,
+        selectedItemColor: AppColors.success,
         unselectedItemColor: AppColors.textMutedDark,
         showSelectedLabels: true,
         showUnselectedLabels: true,

@@ -37,12 +37,23 @@ object FinancialDetector {
         "upi-mandate", "mandate registered", "mandate request", "create mandate",
         "e-mandate", "funds are blocked", "funds blocked", "blocked from a/c",
         "blocked from account", "amount blocked", "autopay created",
-        "autopay registered", "autopay setup", "standing instruction created"
+        "autopay registered", "autopay setup", "standing instruction created",
+        "received your subscription", "units will be allotted", "units allotted",
+        "thank you for investing", "subscription in"
     )
 
-    private val promotionalRegex = Regex(
-        "(?:up\\s*to|win|earn|save|get|chance to|valid till|starts?\\s+from)\\s+(?:flat|free|extra|up\\s*to\\s+)?(?:rs\\.?|inr|₹)\\s*\\d+",
-        RegexOption.IGNORE_CASE
+    private val negativeRegexes = listOf(
+        Regex(
+            """(?:up\s*to|win|earn|save|get|chance to|valid till|starts?\s+from)\s+(?:flat|free|extra|up\s*to\s+)?(?:rs\.?|inr|₹)\s*\d+""",
+            RegexOption.IGNORE_CASE
+        ),
+        Regex("""\b(?:upi\s*)?(?:autopay\s*)?mandate\b.*?\b(?:created|registered|initiated|approved|modified|paused|active|authorized|auth|success|accepted|setup)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:autopay|e-mandate|standing\s*instruction)\b.*?\b(?:created|registered|initiated|setup|scheduled|success|active)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:autopay\s+mandate|mandate\s+with|create\s+mandate|mandate\s+request|mandate\s+revoked)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:funds?|amount)\b.*?\b(?:blocked|lien|on\s*hold|put\s*on\s*hold)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bblocked\s+from\s+(?:a/c|account)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:received\s+your\s+subscription|units\s+will\s+be\s+allotted|thank\s+you\s+for\s+investing)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:subscription|investment)\s+in\b.*?\b(?:fund|folio)\b""", RegexOption.IGNORE_CASE)
     )
 
     fun isFinancialSms(normalizedSms: String, sender: String): Boolean {
@@ -78,9 +89,9 @@ object FinancialDetector {
 
         if (!isCredit && !hasDebitKeyword) return false
 
-        // 3. MUST NOT be an OTP, Junk or Promotion
+        // 3. MUST NOT be an OTP, Junk, Mandate or Promotion
         val isJunk = negativeKeywords.any { kw -> Regex("\\b$kw\\b").containsMatchIn(text) } ||
-                     promotionalRegex.containsMatchIn(text)
+                     negativeRegexes.any { rx -> rx.containsMatchIn(text) }
         if (isJunk) return false
 
         // 4. Exclude personal phone numbers (10+ digits)

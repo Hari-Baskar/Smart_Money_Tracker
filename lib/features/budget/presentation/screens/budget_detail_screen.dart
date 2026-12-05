@@ -133,7 +133,12 @@ class BudgetDetailScreen extends HookConsumerWidget {
                       SizedBox(height: AppSizes.h8),
                       _buildDetailsSection(context, ref, progress, dateRange),
                       SizedBox(height: AppSizes.h16),
-                      const BannerAdWidget(),
+                      Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: AppSizes.w16,
+                        ),
+                        child: const BannerAdWidget(),
+                      ),
                       SizedBox(height: AppSizes.h16),
                     ],
                   ),
@@ -586,11 +591,19 @@ class BudgetDetailScreen extends HookConsumerWidget {
                           percent: percentage > 1.0
                               ? 1.0
                               : (percentage < 0.0 ? 0.0 : percentage),
-                          center: Text(
-                            '${(percentage * 100).toInt()}%',
-                            style: AppTextStyles.small(context).copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.getText(context),
+                          center: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: AppSizes.w4,
+                              ),
+                              child: Text(
+                                '${progress.formattedPercentage}%',
+                                style: AppTextStyles.small(context).copyWith(
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.getText(context),
+                                ),
+                              ),
                             ),
                           ),
                           progressColor: progressColor,
@@ -774,6 +787,29 @@ class BudgetDetailScreen extends HookConsumerWidget {
 
         return ModalActionSheet(
           children: [
+            ModalActionItem(
+              icon: Icons.analytics_outlined,
+              title: 'Budget Analysis',
+              onTap: () {
+                Navigator.pop(bottomSheetContext);
+                final rangeStart = progress.periodStart ??
+                    progress.budget.startDate ??
+                    TimeService.now().subtract(const Duration(days: 30));
+                final rawEnd = progress.periodEnd ??
+                    progress.budget.endDate ??
+                    TimeService.now();
+                final rangeEnd =
+                    rawEnd.isBefore(rangeStart) ? rangeStart : rawEnd;
+                context.push(
+                  AppRoutes.historyAnalysis,
+                  extra: {
+                    'transactions': progress.transactions,
+                    'dateRange': DateTimeRange(start: rangeStart, end: rangeEnd),
+                    'title': 'Budget Analysis',
+                  },
+                );
+              },
+            ),
             // ── COMPLETED BUDGET ACTIONS ──
             if (isCompleted) ...[
               ModalActionItem(

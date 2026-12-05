@@ -152,12 +152,29 @@ class FinancialDetector {
     'autopay registered',
     'autopay setup',
     'standing instruction created',
+    'received your subscription',
+    'units will be allotted',
+    'units allotted',
+    'thank you for investing',
+    'subscription in',
   ];
 
-  static final RegExp _promotionalRegex = RegExp(
-    r'(?:up\s*to|win|earn|save|get|chance to|valid till|starts?\s+from)\s+(?:flat|free|extra|up\s*to\s+)?(?:rs\.?|inr|₹)\s*\d+', 
-    caseSensitive: false
-  );
+  static final List<RegExp> _negativeRegexes = [
+    RegExp(
+      r'(?:up\s*to|win|earn|save|get|chance to|valid till|starts?\s+from)\s+(?:flat|free|extra|up\s*to\s+)?(?:rs\.?|inr|₹)\s*\d+',
+      caseSensitive: false,
+    ),
+    // Mandate / AutoPay / Standing instructions (even when separated by IDs/VPAs)
+    RegExp(r'\b(?:upi\s*)?(?:autopay\s*)?mandate\b.*?\b(?:created|registered|initiated|approved|modified|paused|active|authorized|auth|success|accepted|setup)\b', caseSensitive: false),
+    RegExp(r'\b(?:autopay|e-mandate|standing\s*instruction)\b.*?\b(?:created|registered|initiated|setup|scheduled|success|active)\b', caseSensitive: false),
+    RegExp(r'\b(?:autopay\s+mandate|mandate\s+with|create\s+mandate|mandate\s+request|mandate\s+revoked)\b', caseSensitive: false),
+    // Blocked amount / Lien
+    RegExp(r'\b(?:funds?|amount)\b.*?\b(?:blocked|lien|on\s*hold|put\s*on\s*hold)\b', caseSensitive: false),
+    RegExp(r'\bblocked\s+from\s+(?:a/c|account)\b', caseSensitive: false),
+    // Mutual Fund / Investment subscription acknowledgments (not bank debits)
+    RegExp(r'\b(?:received\s+your\s+subscription|units\s+will\s+be\s+allotted|thank\s+you\s+for\s+investing)\b', caseSensitive: false),
+    RegExp(r'\b(?:subscription|investment)\s+in\b.*?\b(?:fund|folio)\b', caseSensitive: false),
+  ];
 
   static bool isFinancialSms(String normalizedSms, String sender) {
     final text = normalizedSms.toLowerCase();
@@ -190,9 +207,9 @@ class FinancialDetector {
     
     if (!isCredit && !hasDebitKeyword) return false;
 
-    // 3. MUST NOT be an OTP, Junk or Promotion
+    // 3. MUST NOT be an OTP, Junk, Mandate or Promotion
     final isJunk = _negativeKeywords.any((kw) => RegExp(r'\b' + kw + r'\b').hasMatch(text)) ||
-                   _promotionalRegex.hasMatch(text);
+                   _negativeRegexes.any((rx) => rx.hasMatch(text));
     if (isJunk) return false;
 
     // 4. Exclude personal phone numbers (10+ digits)

@@ -358,7 +358,7 @@ class SplitItemWidget extends ConsumerWidget {
                     children: [
                       Text(
                         'Subcategory',
-                        style: AppTextStyles.small(
+                        style: AppTextStyles.body(
                           context,
                           color: Theme.of(
                             context,
@@ -371,7 +371,9 @@ class SplitItemWidget extends ConsumerWidget {
                                 .where((s) => s.id == split.subcategory)
                                 .firstOrNull
                                 ?.name ??
-                            split.subcategory,
+                            (split.subcategory.startsWith('sub_')
+                                ? 'General'
+                                : split.subcategory),
                         style: AppTextStyles.body(context),
                       ),
                     ],

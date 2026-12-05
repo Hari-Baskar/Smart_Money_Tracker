@@ -64,6 +64,10 @@ class DashboardLocalDataSource {
     await _dbHelper.saveIgnoredTransaction(userId, transaction);
   }
 
+  Future<void> saveIgnoredTransactionsBatch(String userId, List<IgnoredTransactionModel> transactions) async {
+    await _dbHelper.saveIgnoredTransactionsBatch(userId, transactions);
+  }
+
   Future<void> deleteIgnoredTransaction(String userId, String transactionId) async {
     await _dbHelper.deleteIgnoredTransaction(userId, transactionId);
   }

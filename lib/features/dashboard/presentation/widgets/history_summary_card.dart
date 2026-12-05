@@ -11,6 +11,8 @@ import 'package:smart_money_tracker/core/models/transaction_model.dart';
 class HistorySummaryCard extends StatelessWidget {
   final String selectedCategory;
   final String selectedSubcategory;
+  final Set<String>? selectedCategories;
+  final Set<String>? selectedSubcategories;
   final double totalSpent;
   final double totalIncome;
   final int incomeCount;
@@ -27,8 +29,10 @@ class HistorySummaryCard extends StatelessWidget {
 
   const HistorySummaryCard({
     super.key,
-    required this.selectedCategory,
-    required this.selectedSubcategory,
+    this.selectedCategory = 'All',
+    this.selectedSubcategory = 'All',
+    this.selectedCategories,
+    this.selectedSubcategories,
     required this.totalSpent,
     required this.totalIncome,
     this.incomeCount = 0,
@@ -64,15 +68,43 @@ class HistorySummaryCard extends StatelessWidget {
       dateLabel = '$start - $end';
     }
 
-    final hasCustomCategory = selectedCategory != 'All';
-    final hasCustomSubcategory = selectedSubcategory != 'All';
+    final cats = selectedCategories ??
+        (selectedCategory != 'All' ? {selectedCategory} : <String>{});
+    final subs = selectedSubcategories ??
+        (selectedSubcategory != 'All' ? {selectedSubcategory} : <String>{});
+
+    final hasCustomCategory = cats.isNotEmpty;
+    final hasCustomSubcategory = subs.isNotEmpty;
 
     String filterTitle;
     if (hasCustomCategory) {
-      if (hasCustomSubcategory) {
-        filterTitle = '$selectedCategory → $selectedSubcategory';
+      if (cats.length == 1) {
+        final singleCat = cats.first;
+        if (subs.length == 1) {
+          final subRaw = subs.first;
+          final subName =
+              subRaw.contains(':') ? subRaw.split(':').last : subRaw;
+          filterTitle = '$singleCat → $subName';
+        } else if (subs.length > 1) {
+          filterTitle = '$singleCat (${subs.length} subcategories)';
+        } else {
+          filterTitle = singleCat;
+        }
       } else {
-        filterTitle = selectedCategory;
+        if (subs.isNotEmpty) {
+          filterTitle = '${cats.length} Categories, ${subs.length} Subs';
+        } else {
+          filterTitle = '${cats.length} Categories';
+        }
+      }
+    } else if (hasCustomSubcategory) {
+      if (subs.length == 1) {
+        final subRaw = subs.first;
+        final subName =
+            subRaw.contains(':') ? subRaw.split(':').last : subRaw;
+        filterTitle = 'Subcategory: $subName';
+      } else {
+        filterTitle = '${subs.length} Subcategories';
       }
     } else {
       filterTitle = 'All Transactions';
@@ -150,7 +182,9 @@ class HistorySummaryCard extends StatelessWidget {
                     height: AppSizes.r40,
                     decoration: BoxDecoration(
                       color: hasCustomCategory
-                          ? AppColors.getCategoryColor(selectedCategory)
+                          ? (cats.length == 1
+                              ? AppColors.getCategoryColor(cats.first)
+                              : AppColors.primary)
                           : (isDark
                                 ? AppColors.surfaceDark
                                 : AppColors.primary.withValues(alpha: 0.12)),
@@ -158,18 +192,32 @@ class HistorySummaryCard extends StatelessWidget {
                     ),
                     child: Center(
                       child: hasCustomCategory
-                          ? CategoryIconWidget(
-                              categoryName: selectedCategory,
-                              color: AppColors.white,
-                              size: AppSizes.r20,
-                            )
-                          : Icon(
-                              Icons.tune_rounded,
-                              color: isDark
-                                  ? AppColors.white
-                                  : AppColors.primary,
-                              size: AppSizes.r20,
-                            ),
+                          ? (cats.length == 1
+                              ? CategoryIconWidget(
+                                  categoryName: cats.first,
+                                  color: AppColors.white,
+                                  size: AppSizes.r20,
+                                )
+                              : Icon(
+                                  Icons.category_rounded,
+                                  color: AppColors.white,
+                                  size: AppSizes.r20,
+                                ))
+                          : (hasCustomSubcategory
+                              ? Icon(
+                                  Icons.subdirectory_arrow_right_rounded,
+                                  color: isDark
+                                      ? AppColors.white
+                                      : AppColors.primary,
+                                  size: AppSizes.r20,
+                                )
+                              : Icon(
+                                  Icons.tune_rounded,
+                                  color: isDark
+                                      ? AppColors.white
+                                      : AppColors.primary,
+                                  size: AppSizes.r20,
+                                )),
                     ),
                   ),
                   SizedBox(width: AppSizes.w12),

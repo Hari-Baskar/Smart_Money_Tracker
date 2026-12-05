@@ -162,6 +162,8 @@ class _PaymentMethodBottomSheet extends ConsumerStatefulWidget {
 
 class _PaymentMethodBottomSheetState
     extends ConsumerState<_PaymentMethodBottomSheet> {
+  bool _showAllMethods = false;
+
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark(context);
@@ -172,6 +174,56 @@ class _PaymentMethodBottomSheetState
     final customMethods = customAssets
         .where((a) => a.type == 'payment_method')
         .toList();
+    customMethods.sort(
+      (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+    );
+
+    // Master list of standard methods sorted alphabetically
+    final allMethods =
+        List<PaymentMethodModel>.from(PaymentConstants.paymentMethods)
+          ..sort(
+            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+          );
+
+    // Watch recent transactions to derive recently used payment method IDs
+    final transactionsAsync = ref.watch(transactionsProvider);
+    final transactions = transactionsAsync.value ?? const [];
+    final recentMethodIds = <String>[];
+    for (final t in transactions) {
+      final pId = t.paymentMethodId;
+      if (pId != null && pId.isNotEmpty && !recentMethodIds.contains(pId)) {
+        recentMethodIds.add(pId);
+      }
+    }
+
+    final selectedId = widget.selectedPaymentMethodId.value;
+
+    final standardMethodsToShow = allMethods.where((method) {
+      return recentMethodIds.contains(method.id) || method.id == selectedId;
+    }).toList();
+
+    // Sort recently used methods by order of recency
+    standardMethodsToShow.sort((a, b) {
+      final aIdx = recentMethodIds.indexOf(a.id);
+      final bIdx = recentMethodIds.indexOf(b.id);
+      if (aIdx != -1 && bIdx != -1) return aIdx.compareTo(bIdx);
+      if (aIdx != -1) return -1;
+      if (bIdx != -1) return 1;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+
+    final limitedMethodsToShow = standardMethodsToShow.take(3).toList();
+    if (selectedId != null &&
+        !limitedMethodsToShow.any((m) => m.id == selectedId)) {
+      final selMethod =
+          allMethods.where((m) => m.id == selectedId).firstOrNull;
+      if (selMethod != null) limitedMethodsToShow.add(selMethod);
+    }
+
+    final showAll = _showAllMethods ||
+        limitedMethodsToShow.isEmpty ||
+        limitedMethodsToShow.length >= allMethods.length;
+    final displayedMethods = showAll ? allMethods : limitedMethodsToShow;
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.72,
@@ -271,8 +323,8 @@ class _PaymentMethodBottomSheetState
                   ),
                 ],
 
-                // ── Default Methods Section ──
-                ...PaymentConstants.paymentMethods.map(
+                // ── Standard Methods Section ──
+                ...displayedMethods.map(
                   (method) => _buildMethodTile(
                     context,
                     method.id,
@@ -280,6 +332,40 @@ class _PaymentMethodBottomSheetState
                     isCustom: false,
                   ),
                 ),
+
+                if (!showAll) ...[
+                  Divider(
+                    color: isDark
+                        ? AppColors.white.withOpacity(0.05)
+                        : AppColors.black.withOpacity(0.04),
+                    height: 1,
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: AppSizes.w8,
+                      vertical: AppSizes.h4,
+                    ),
+                    leading: Icon(
+                      Icons.payment_outlined,
+                      color: AppColors.getTextMuted(context),
+                      size: AppSizes.r20,
+                    ),
+                    title: Text(
+                      'Show All Payment Methods',
+                      style: AppTextStyles.body(context),
+                    ),
+                    trailing: Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: AppColors.getTextMuted(context),
+                      size: AppSizes.r20,
+                    ),
+                    onTap: () {
+                      setState(() {
+                        _showAllMethods = true;
+                      });
+                    },
+                  ),
+                ],
               ],
             ),
           ),

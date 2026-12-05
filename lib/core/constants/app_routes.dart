@@ -1,6 +1,7 @@
 class AppRoutes {
   AppRoutes._();
 
+  static const String splash = '/splash';
   static const String login = '/login';
   static const String forceLogout = '/force-logout';
   static const String sessionExpired = '/session-expired';
@@ -12,7 +13,8 @@ class AppRoutes {
   
   static const String settings = '/settings';
   static const String editProfile = '/edit-profile';
-  static const String feedback = '/feedback';
+  static const String reportBug = '/report-bug';
+  static const String otherProducts = '/other-products';
   static const String settingsDetail = '/settings-detail';
   static const String selectionSetting = '/selection-setting';
   static const String ignoredTransactions = '/ignored-transactions';
@@ -27,7 +29,6 @@ class AppRoutes {
   static const String downloadReport = '/download-report';
   static const String historyAnalysis = '/history-analysis';
   
-  static const String update = '/update';
   static const String budgets = '/budgets';
   static const String createBudget = '/create-budget';
   static const String budgetDetail = '/budget-detail';

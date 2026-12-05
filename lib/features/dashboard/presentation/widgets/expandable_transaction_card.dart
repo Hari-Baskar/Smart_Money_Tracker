@@ -6,6 +6,8 @@ import 'package:smart_money_tracker/core/models/transaction_model.dart';
 import 'package:smart_money_tracker/core/theme/app_text_styles.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:smart_money_tracker/features/dashboard/presentation/providers/subcategory_provider.dart';
+import 'package:smart_money_tracker/features/dashboard/presentation/notifiers/category_notifier.dart';
+import 'package:smart_money_tracker/features/dashboard/presentation/notifiers/subcategory_notifier.dart';
 import 'package:smart_money_tracker/core/common/widgets/category_icon_widget.dart';
 
 class ExpandableTransactionCard extends ConsumerWidget {
@@ -29,8 +31,8 @@ class ExpandableTransactionCard extends ConsumerWidget {
 
     final categoriesAsync = ref.watch(categoriesProvider);
     final subcategoriesAsync = ref.watch(subcategoriesProvider);
-    final categories = categoriesAsync.value ?? const [];
-    final subcategories = subcategoriesAsync.value ?? const [];
+    final categories = categoriesAsync.value ?? CategoryNotifier.defaultCategories;
+    final subcategories = subcategoriesAsync.value ?? SubcategoryNotifier.allKnownSubcategories;
 
     String resolveCategoryRaw(String id) {
       final match = categories.where((c) => c.id == id).firstOrNull;
@@ -45,7 +47,11 @@ class ExpandableTransactionCard extends ConsumerWidget {
     String resolveSubcategoryText(String id) {
       final match = subcategories.where((s) => s.id == id).firstOrNull;
       if (match != null && match.isArchived) return '${match.name} (Archived)';
-      return match?.name ?? id;
+      if (match != null) return match.name;
+      // If it's an unresolved custom subcategory ID (e.g. sub_uuid during initial async loading),
+      // avoid flashing the raw ID to the user.
+      if (id.startsWith('sub_')) return '';
+      return id;
     }
 
     final displayCategoryRaw = resolveCategoryRaw(t.category);
@@ -123,7 +129,7 @@ class ExpandableTransactionCard extends ConsumerWidget {
                 subtitle: Padding(
                   padding: EdgeInsets.only(top: AppSizes.h4),
                   child: Text(
-                    DateFormat('MMMM d, h:mm a').format(t.date),
+                    DateFormat('MMMM d, h:mm a').format(t.date.toLocal()),
                     style: AppTextStyles.small(
                       context,
                       color: AppColors.getTextMuted(context),

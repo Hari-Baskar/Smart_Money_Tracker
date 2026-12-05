@@ -13,16 +13,15 @@ import 'package:smart_money_tracker/core/common/widgets/banner_ad_widget.dart';
 import 'package:smart_money_tracker/core/common/widgets/modal_action_sheet.dart';
 import '../providers/custom_asset_provider.dart';
 import '../providers/subcategory_provider.dart';
+import '../notifiers/category_notifier.dart';
+import '../notifiers/subcategory_notifier.dart';
 import 'package:smart_money_tracker/core/services/analytics_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:smart_money_tracker/features/dashboard/presentation/providers/settings_provider.dart';
 import 'package:smart_money_tracker/core/utils/app_toast.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
-import 'package:smart_money_tracker/core/constants/app_strings.dart';
 import 'package:smart_money_tracker/features/sms_disclosure/presentation/providers/sms_disclosure_provider.dart';
 import 'package:smart_money_tracker/core/common/widgets/custom_month_year_picker_sheet.dart';
 import 'package:smart_money_tracker/core/common/widgets/enable_sms_scanner_bottom_sheet.dart';
-import 'package:smart_money_tracker/core/services/update_service.dart';
 import 'package:smart_money_tracker/core/constants/app_routes.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -42,54 +41,6 @@ class HistoryScreen extends HookConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final isSmsConsentEnabled = settings.smsConsentEnabled;
     final lifecycleState = useAppLifecycleState();
-    final config = ref.watch(updateProvider).value?.config;
-    final showAds = config?.showAds ?? false;
-    final showScanAd = config?.showScanAd ?? false;
-
-    final rewardedAd = useState<RewardedAd?>(null);
-    final isAdLoaded = useState(false);
-
-    void loadRewardedAd() {
-      final adUnitId = AppStrings.androidRewardedAdUnitId;
-
-      RewardedAd.load(
-        adUnitId: adUnitId,
-        request: const AdRequest(),
-        rewardedAdLoadCallback: RewardedAdLoadCallback(
-          onAdLoaded: (ad) {
-            rewardedAd.value = ad;
-            isAdLoaded.value = true;
-            ad.fullScreenContentCallback = FullScreenContentCallback(
-              onAdShowedFullScreenContent: (ad) {},
-              onAdDismissedFullScreenContent: (ad) {
-                ad.dispose();
-                rewardedAd.value = null;
-                isAdLoaded.value = false;
-                loadRewardedAd();
-              },
-              onAdFailedToShowFullScreenContent: (ad, error) {
-                ad.dispose();
-                rewardedAd.value = null;
-                isAdLoaded.value = false;
-                loadRewardedAd();
-              },
-            );
-          },
-          onAdFailedToLoad: (error) {
-            debugPrint('Failed to load rewarded ad: $error');
-            isAdLoaded.value = false;
-            rewardedAd.value = null;
-          },
-        ),
-      );
-    }
-
-    useEffect(() {
-      loadRewardedAd();
-      return () {
-        rewardedAd.value?.dispose();
-      };
-    }, const []);
 
     useEffect(() {
       AnalyticsService.logScreenView('HistoryScreen');
@@ -123,8 +74,8 @@ class HistoryScreen extends HookConsumerWidget {
         end: DateTime.now(),
       ),
     );
-    final selectedCategoryState = useState('All');
-    final selectedSubcategoryState = useState('All');
+    final selectedCategoriesState = useState<Set<String>>({});
+    final selectedSubcategoriesState = useState<Set<String>>({});
     final selectedBankIdState = useState<String?>(null);
     final selectedPaymentMethodIdState = useState<String?>(null);
     final transactionTypeState = useState<TransactionType?>(null);
@@ -140,8 +91,8 @@ class HistoryScreen extends HookConsumerWidget {
         AppRoutes.historyFilter,
         extra: HistoryFilterState(
           dateRange: dateRange.value,
-          category: selectedCategoryState.value,
-          subcategory: selectedSubcategoryState.value,
+          categories: selectedCategoriesState.value,
+          subcategories: selectedSubcategoriesState.value,
           bankId: selectedBankIdState.value,
           paymentMethodId: selectedPaymentMethodIdState.value,
           transactionType: transactionTypeState.value,
@@ -149,8 +100,8 @@ class HistoryScreen extends HookConsumerWidget {
       );
       if (result != null) {
         dateRange.value = result.dateRange;
-        selectedCategoryState.value = result.category;
-        selectedSubcategoryState.value = result.subcategory;
+        selectedCategoriesState.value = result.categories;
+        selectedSubcategoriesState.value = result.subcategories;
         selectedBankIdState.value = result.bankId;
         selectedPaymentMethodIdState.value = result.paymentMethodId;
         transactionTypeState.value = result.transactionType;
@@ -180,61 +131,57 @@ class HistoryScreen extends HookConsumerWidget {
           dateRange.value = DateTimeRange(start: selectedMonth, end: lastDay);
         }
 
-        if (showScanAd && isAdLoaded.value && rewardedAd.value != null) {
-          await rewardedAd.value!.show(
-            onUserEarnedReward: (AdWithoutView ad, RewardItem reward) async {
-              AnalyticsService.logEvent('Monthly Scan');
+        AnalyticsService.logEvent('Monthly Scan');
 
-              final stopwatch = Stopwatch()..start();
-              isSyncing30Days.value = true;
-              await ref
-                  .read(transactionSyncProvider.notifier)
-                  .syncSpecificMonth(selectedMonth.year, selectedMonth.month);
-              await ref
-                  .read(settingsProvider.notifier)
-                  .addScannedMonth(monthKey);
-              updateFilterToScannedMonth();
-              isSyncing30Days.value = false;
-              stopwatch.stop();
-              AppToast.show(context, AppToastMessages.scanned);
-            },
-          );
-        } else {
-          // Fallback if ad fails to load
-          final stopwatch = Stopwatch()..start();
-          isSyncing30Days.value = true;
-          await ref
-              .read(transactionSyncProvider.notifier)
-              .syncSpecificMonth(selectedMonth.year, selectedMonth.month);
-          await ref.read(settingsProvider.notifier).addScannedMonth(monthKey);
-          updateFilterToScannedMonth();
-          isSyncing30Days.value = false;
-          stopwatch.stop();
-          AppToast.show(context, AppToastMessages.scanned);
-        }
+        final stopwatch = Stopwatch()..start();
+        isSyncing30Days.value = true;
+        await ref
+            .read(transactionSyncProvider.notifier)
+            .syncSpecificMonth(selectedMonth.year, selectedMonth.month);
+        await ref.read(settingsProvider.notifier).addScannedMonth(monthKey);
+        updateFilterToScannedMonth();
+        isSyncing30Days.value = false;
+        stopwatch.stop();
+        AppToast.show(context, AppToastMessages.scanned);
       }
     }
 
     // Shortcuts
-    final selectedCategory = selectedCategoryState.value;
-    final selectedSubcategory = selectedSubcategoryState.value;
+    final selectedCategories = selectedCategoriesState.value;
+    final selectedSubcategories = selectedSubcategoriesState.value;
+    final hasCategoryFilter =
+        selectedCategories.isNotEmpty && !selectedCategories.contains('All');
+    final hasSubcategoryFilter =
+        selectedSubcategories.isNotEmpty &&
+        !selectedSubcategories.contains('All');
     final currentDateRange = dateRange.value;
     final selectedBankId = selectedBankIdState.value;
     final selectedPaymentMethodId = selectedPaymentMethodIdState.value;
     final activeFilterCount = [
       transactionTypeState.value != null,
-      selectedCategory != 'All',
-      selectedSubcategory != 'All',
+      hasCategoryFilter,
+      hasSubcategoryFilter,
       selectedBankId != null,
       selectedPaymentMethodId != null,
     ].where((f) => f).length;
 
     final subcategoriesAsync = ref.watch(subcategoriesProvider);
     final categoriesAsync = ref.watch(categoriesProvider);
+    final allCategories =
+        categoriesAsync.value ?? CategoryNotifier.defaultCategories;
+    final allSubcategories =
+        subcategoriesAsync.value ?? SubcategoryNotifier.defaultSubcategories;
     bool? isIncomeCategory;
-    if (selectedCategory != 'All' && categoriesAsync.hasValue) {
+    if (hasCategoryFilter &&
+        selectedCategories.length == 1 &&
+        categoriesAsync.hasValue) {
+      final singleCat = selectedCategories.first;
       final match = categoriesAsync.value!
-          .where((c) => c.name.toLowerCase() == selectedCategory.toLowerCase())
+          .where(
+            (c) =>
+                c.name.toLowerCase() == singleCat.toLowerCase() ||
+                c.id.toLowerCase() == singleCat.toLowerCase(),
+          )
           .firstOrNull;
       if (match != null) {
         isIncomeCategory = match.isIncome;
@@ -306,38 +253,109 @@ class HistoryScreen extends HookConsumerWidget {
       }
     }
 
+    bool matchesCategory(String cat) {
+      if (!hasCategoryFilter) return true;
+      return selectedCategories.contains(cat) ||
+          selectedCategories.any((sc) => sc.toLowerCase() == cat.toLowerCase());
+    }
+
+    bool matchesCategoryAndSubcategory(String cat, String? sub) {
+      if (!matchesCategory(cat)) return false;
+      if (!hasSubcategoryFilter) return true;
+      if (sub == null) return false;
+
+      final catLower = cat.toLowerCase();
+      final catModel = allCategories.firstWhere(
+        (c) =>
+            c.id.toLowerCase() == catLower || c.name.toLowerCase() == catLower,
+        orElse: () => CategoryModel(id: cat, name: cat),
+      );
+      final catIdLower = catModel.id.toLowerCase();
+      final catNameLower = catModel.name.toLowerCase();
+
+      final subLower = sub.toLowerCase();
+      final subModel = allSubcategories.firstWhere(
+        (s) =>
+            (s.id.toLowerCase() == subLower ||
+                s.name.toLowerCase() == subLower) &&
+            (s.parentCategoryId.toLowerCase() == catIdLower ||
+                s.parentCategoryId.toLowerCase() == catNameLower),
+        orElse: () => SubcategoryModel(
+          id: sub,
+          name: sub,
+          parentCategoryId: catModel.id,
+        ),
+      );
+      final subIdLower = subModel.id.toLowerCase();
+      final subNameLower = subModel.name.toLowerCase();
+
+      for (final selected in selectedSubcategories) {
+        if (selected.contains(':')) {
+          final parts = selected.split(':');
+          final targetCat = parts[0].toLowerCase();
+          final targetSub = parts.sublist(1).join(':').toLowerCase();
+
+          final catMatches = targetCat == catLower ||
+              targetCat == catIdLower ||
+              targetCat == catNameLower;
+          final subMatches = targetSub == subLower ||
+              targetSub == subIdLower ||
+              targetSub == subNameLower;
+
+          if (catMatches && subMatches) {
+            return true;
+          }
+        } else {
+          // Plain key / legacy
+          final sLower = selected.toLowerCase();
+          if (sLower == subLower ||
+              sLower == subIdLower ||
+              sLower == subNameLower) {
+            return true;
+          }
+        }
+      }
+
+      return false;
+    }
+
+    bool matchesSubcategory(String? sub) {
+      if (!hasSubcategoryFilter) return true;
+      if (sub == null) return false;
+      for (final selected in selectedSubcategories) {
+        final subPart =
+            selected.contains(':') ? selected.split(':').last : selected;
+        if (subPart.toLowerCase() == sub.toLowerCase()) return true;
+      }
+      return false;
+    }
+
     List<TransactionModel> getFilteredTransactions() {
       final transactions = transactionsAsync.value;
       if (transactions == null) return [];
 
       final dateFiltered = transactions.where((t) {
-        return t.date.isAfter(
-              currentDateRange.start.subtract(const Duration(seconds: 1)),
-            ) &&
-            t.date.isBefore(currentDateRange.end.add(const Duration(days: 1)));
+        return !t.date.isBefore(startOfRange) && !t.date.isAfter(endOfRange);
       }).toList();
 
       final List<TransactionModel> finalFiltered = [];
 
       for (var t in dateFiltered) {
         if (transactionTypeState.value != null &&
-            t.type != transactionTypeState.value)
+            t.type != transactionTypeState.value) {
           continue;
+        }
         if (selectedBankId != null && t.bankId != selectedBankId) continue;
         if (selectedPaymentMethodId != null &&
-            t.paymentMethodId != selectedPaymentMethodId)
+            t.paymentMethodId != selectedPaymentMethodId) {
           continue;
+        }
 
-        if (selectedCategory == 'All') {
-          if (selectedSubcategory == 'All' ||
-              t.subcategory == selectedSubcategory) {
-            finalFiltered.add(t);
-          }
+        if (!hasCategoryFilter && !hasSubcategoryFilter) {
+          finalFiltered.add(t);
         } else {
           if (t.splits.isEmpty) {
-            if (t.category == selectedCategory &&
-                (selectedSubcategory == 'All' ||
-                    t.subcategory == selectedSubcategory)) {
+            if (matchesCategoryAndSubcategory(t.category, t.subcategory)) {
               finalFiltered.add(t);
             }
           } else {
@@ -345,9 +363,7 @@ class HistoryScreen extends HookConsumerWidget {
             int splitIndex = 0;
             for (var split in t.splits) {
               splitTotal += split.amount;
-              if (split.category == selectedCategory &&
-                  (selectedSubcategory == 'All' ||
-                      split.subcategory == selectedSubcategory)) {
+              if (matchesCategoryAndSubcategory(split.category, split.subcategory)) {
                 finalFiltered.add(
                   TransactionModel(
                     id: '${t.id}_split_$splitIndex',
@@ -370,9 +386,7 @@ class HistoryScreen extends HookConsumerWidget {
             }
             final remainder = t.amount - splitTotal;
             if (remainder > 0.01) {
-              if (t.category == selectedCategory &&
-                  (selectedSubcategory == 'All' ||
-                      t.subcategory == selectedSubcategory)) {
+              if (matchesCategoryAndSubcategory(t.category, t.subcategory)) {
                 finalFiltered.add(
                   TransactionModel(
                     id: '${t.id}_remainder',
@@ -431,11 +445,26 @@ class HistoryScreen extends HookConsumerWidget {
           'Method: ${getDisplayPaymentName(selectedPaymentMethodId)}',
         );
       }
-      if (selectedCategory != 'All') {
-        activeFiltersList.add('Category: $selectedCategory');
+      if (hasCategoryFilter) {
+        if (selectedCategories.length <= 3) {
+          activeFiltersList.add('Categories: ${selectedCategories.join(", ")}');
+        } else {
+          activeFiltersList.add('Categories: ${selectedCategories.length} selected');
+        }
       }
-      if (selectedSubcategory != 'All') {
-        activeFiltersList.add('Subcategory: $selectedSubcategory');
+      if (hasSubcategoryFilter) {
+        if (selectedSubcategories.length <= 3) {
+          final displaySubs = selectedSubcategories.map((s) {
+            final subId = s.contains(':') ? s.split(':').last : s;
+            final match = allSubcategories
+                .where((sub) => sub.id == subId || sub.name == subId)
+                .firstOrNull;
+            return match?.name ?? subId;
+          }).join(", ");
+          activeFiltersList.add('Subcategories: $displaySubs');
+        } else {
+          activeFiltersList.add('Subcategories: ${selectedSubcategories.length} selected');
+        }
       }
       final filterStr = activeFiltersList.isEmpty
           ? 'All'
@@ -451,8 +480,8 @@ class HistoryScreen extends HookConsumerWidget {
     }
 
     int activeFiltersCount = 0;
-    if (selectedCategoryState.value != 'All') activeFiltersCount++;
-    if (selectedSubcategoryState.value != 'All') activeFiltersCount++;
+    if (hasCategoryFilter) activeFiltersCount++;
+    if (hasSubcategoryFilter) activeFiltersCount++;
     if (selectedBankIdState.value != null) activeFiltersCount++;
     if (selectedPaymentMethodIdState.value != null) activeFiltersCount++;
     if (transactionTypeState.value != null) activeFiltersCount++;
@@ -472,7 +501,7 @@ class HistoryScreen extends HookConsumerWidget {
         actions: [
           IconButton(
             icon: Icon(
-              Icons.search_rounded,
+              Icons.sms_outlined,
               color: AppColors.getText(context),
               size: AppSizes.r(24),
             ),
@@ -505,18 +534,10 @@ class HistoryScreen extends HookConsumerWidget {
                         final transactions = transactionsAsync.value;
 
                         if (transactions != null) {
-                          // 1. Filter by Date Range (already handled by provider range)
+                          // 1. Filter by Date Range (inclusive start-of-day to end-of-day)
                           final dateFiltered = transactions.where((t) {
-                            return t.date.isAfter(
-                                  currentDateRange.start.subtract(
-                                    const Duration(seconds: 1),
-                                  ),
-                                ) &&
-                                t.date.isBefore(
-                                  currentDateRange.end.add(
-                                    const Duration(days: 1),
-                                  ),
-                                );
+                            return !t.date.isBefore(startOfRange) &&
+                                !t.date.isAfter(endOfRange);
                           }).toList();
 
                           // 2. Filter by Category, Subcategory, Bank, PaymentMethod & Calculate Totals
@@ -541,26 +562,19 @@ class HistoryScreen extends HookConsumerWidget {
                               continue;
                             }
 
-                            if (selectedCategory == 'All') {
-                              final subcategoryMatch =
-                                  selectedSubcategory == 'All' ||
-                                  t.subcategory == selectedSubcategory;
-                              if (subcategoryMatch) {
-                                finalFiltered.add(t);
-                                if (t.type == TransactionType.credit) {
-                                  totalIncome += t.amount;
-                                } else {
-                                  totalSpent += t.amount;
-                                }
+                            if (!hasCategoryFilter && !hasSubcategoryFilter) {
+                              finalFiltered.add(t);
+                              if (t.type == TransactionType.credit) {
+                                totalIncome += t.amount;
+                              } else {
+                                totalSpent += t.amount;
                               }
                             } else {
                               if (t.splits.isEmpty) {
-                                final categoryMatch =
-                                    t.category == selectedCategory;
-                                final subcategoryMatch =
-                                    selectedSubcategory == 'All' ||
-                                    t.subcategory == selectedSubcategory;
-                                if (categoryMatch && subcategoryMatch) {
+                                if (matchesCategoryAndSubcategory(
+                                  t.category,
+                                  t.subcategory,
+                                )) {
                                   finalFiltered.add(t);
                                   if (t.type == TransactionType.credit) {
                                     totalIncome += t.amount;
@@ -569,18 +583,14 @@ class HistoryScreen extends HookConsumerWidget {
                                   }
                                 }
                               } else {
-                                // Transaction has splits, and category filter is NOT 'All'.
                                 double splitTotal = 0;
                                 int splitIndex = 0;
                                 for (var split in t.splits) {
                                   splitTotal += split.amount;
-                                  final categoryMatch =
-                                      split.category == selectedCategory;
-                                  final subcategoryMatch =
-                                      selectedSubcategory == 'All' ||
-                                      split.subcategory == selectedSubcategory;
-
-                                  if (categoryMatch && subcategoryMatch) {
+                                  if (matchesCategoryAndSubcategory(
+                                    split.category,
+                                    split.subcategory,
+                                  )) {
                                     final virtualTxn = TransactionModel(
                                       id: '${t.id}_split_$splitIndex',
                                       amount: split.amount,
@@ -608,12 +618,10 @@ class HistoryScreen extends HookConsumerWidget {
 
                                 final remainder = t.amount - splitTotal;
                                 if (remainder > 0.01) {
-                                  final categoryMatch =
-                                      t.category == selectedCategory;
-                                  final subcategoryMatch =
-                                      selectedSubcategory == 'All' ||
-                                      t.subcategory == selectedSubcategory;
-                                  if (categoryMatch && subcategoryMatch) {
+                                  if (matchesCategoryAndSubcategory(
+                                    t.category,
+                                    t.subcategory,
+                                  )) {
                                     final virtualRemainder = TransactionModel(
                                       id: '${t.id}_remainder',
                                       amount: remainder,
@@ -642,8 +650,8 @@ class HistoryScreen extends HookConsumerWidget {
                           }
 
                           int activeFilters = 0;
-                          if (selectedCategory != 'All') activeFilters++;
-                          if (selectedSubcategory != 'All') activeFilters++;
+                          if (hasCategoryFilter) activeFilters++;
+                          if (hasSubcategoryFilter) activeFilters++;
                           if (selectedBankId != null) activeFilters++;
                           if (selectedPaymentMethodId != null) activeFilters++;
                           if (transactionTypeState.value != null)
@@ -662,9 +670,9 @@ class HistoryScreen extends HookConsumerWidget {
                                         horizontal: AppSizes.w12,
                                       ),
                                       child: HistorySummaryCard(
-                                        selectedCategory: selectedCategory,
-                                        selectedSubcategory:
-                                            selectedSubcategory,
+                                        selectedCategories: selectedCategories,
+                                        selectedSubcategories:
+                                            selectedSubcategories,
                                         totalSpent: totalSpent,
                                         totalIncome: totalIncome,
                                         incomeCount: finalFiltered
@@ -948,6 +956,7 @@ class HistoryScreen extends HookConsumerWidget {
     bool isGrouped = false,
   }) {
     return ExpandableTransactionCard(
+      key: ValueKey(t.id),
       transaction: t,
       isGrouped: isGrouped,
       margin: EdgeInsets.symmetric(vertical: AppSizes.h4),

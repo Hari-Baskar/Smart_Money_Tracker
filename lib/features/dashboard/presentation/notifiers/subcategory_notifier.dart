@@ -6,6 +6,13 @@ import 'package:smart_money_tracker/features/auth/presentation/providers/auth_pr
 import '../providers/subcategory_provider.dart';
 
 class SubcategoryNotifier extends AsyncNotifier<List<SubcategoryModel>> {
+  static List<SubcategoryModel> _cachedCustomSubcategories = [];
+
+  static List<SubcategoryModel> get allKnownSubcategories => [
+        ...defaultSubcategories,
+        ..._cachedCustomSubcategories,
+      ];
+
   @override
   Future<List<SubcategoryModel>> build() async {
     final authState = ref.watch(authStateProvider);
@@ -13,9 +20,10 @@ class SubcategoryNotifier extends AsyncNotifier<List<SubcategoryModel>> {
     if (userId == null) return [];
 
     final custom = await ref.read(subcategoryRepositoryProvider).getSubcategories(userId);
-    return [..._defaultSubcategories, ...custom];
+    _cachedCustomSubcategories = custom;
+    return [...defaultSubcategories, ...custom];
   }
-  static final List<SubcategoryModel> _defaultSubcategories = [
+  static final List<SubcategoryModel> defaultSubcategories = [
     // Food
     SubcategoryModel(id: 'General', name: 'General', parentCategoryId: 'Food'),
     SubcategoryModel(id: 'f1', name: 'Restaurant', parentCategoryId: 'Food'),
@@ -77,8 +85,10 @@ class SubcategoryNotifier extends AsyncNotifier<List<SubcategoryModel>> {
     );
     if (userId == null) return sub;
 
+    final currentList = state.value ?? allKnownSubcategories;
+    _cachedCustomSubcategories = [..._cachedCustomSubcategories, sub];
+    state = AsyncData([...currentList, sub]);
     await ref.read(subcategoryRepositoryProvider).saveSubcategory(userId, sub);
-    ref.invalidateSelf();
     return sub;
   }
 
@@ -87,6 +97,12 @@ class SubcategoryNotifier extends AsyncNotifier<List<SubcategoryModel>> {
     final userId = authState.value?.id;
     if (userId == null) return;
 
+    _cachedCustomSubcategories =
+        _cachedCustomSubcategories.where((s) => s.id != id).toList();
+    final currentList = (state.value ?? allKnownSubcategories)
+        .where((s) => s.id != id)
+        .toList();
+    state = AsyncData(currentList);
     await ref.read(subcategoryRepositoryProvider).deleteSubcategory(userId, id);
     ref.invalidateSelf();
   }

@@ -19,8 +19,8 @@ class BudgetInstanceModel {
     this.isStopped = false,
     this.isDeleted = false,
     DateTime? createdAt,
-  })  : id = id ?? generateId(budgetId, startDate),
-        createdAt = createdAt ?? DateTime.now();
+  }) : id = id ?? generateId(budgetId, startDate),
+       createdAt = createdAt ?? DateTime.now();
 
   static String generateId(String budgetId, DateTime startDate) {
     return "${budgetId}_${startDate.year}_${startDate.month.toString().padLeft(2, '0')}_${startDate.day.toString().padLeft(2, '0')}";

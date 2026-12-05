@@ -20,9 +20,7 @@ import 'package:smart_money_tracker/core/theme/app_text_styles.dart';
 import 'package:smart_money_tracker/core/models/transaction_model.dart';
 import 'package:smart_money_tracker/core/utils/app_toast.dart';
 import 'package:smart_money_tracker/core/common/widgets/banner_ad_widget.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:excel/excel.dart' hide Border;
-import 'package:smart_money_tracker/core/services/update_service.dart';
 import 'package:smart_money_tracker/core/services/analytics_service.dart';
 import 'package:smart_money_tracker/core/constants/app_toast_messages.dart';
 import 'package:smart_money_tracker/core/common/widgets/app_text_field.dart';
@@ -340,70 +338,17 @@ class DownloadReportScreen extends HookConsumerWidget {
     final fileNameController = useTextEditingController(text: defaultFileName);
 
     final selectedFormat = useState<String>('PDF');
-    final isExporting = useState(false);
-    final exportedFile = useState<File?>(null);
+    final isDownloading = useState(false);
+    final isSharing = useState(false);
+    final lastGeneratedFile = useState<File?>(null);
+    final lastGeneratedKey = useState<String>('');
 
     useEffect(() {
       AnalyticsService.logScreenView('DownloadReportScreen');
-      exportedFile.value = null;
       return null;
-    }, [selectedFormat.value]);
+    }, const []);
 
-    final updateStateAsync = ref.watch(updateProvider);
-    final updateState = updateStateAsync.value;
-    final showAds = updateState?.config?.showAds ?? false;
-    final testAds = updateState?.config?.testAds ?? false;
-
-    final rewardedAd = useState<RewardedAd?>(null);
-    final isAdLoaded = useState(false);
-
-    void loadRewardedAd() {
-      final adUnitId = testAds
-          ? 'ca-app-pub-3940256099942544/5224354917'
-          : AppStrings.androidRewardedAdUnitId;
-
-      RewardedAd.load(
-        adUnitId: adUnitId,
-        request: const AdRequest(),
-        rewardedAdLoadCallback: RewardedAdLoadCallback(
-          onAdLoaded: (ad) {
-            rewardedAd.value = ad;
-            isAdLoaded.value = true;
-
-            ad.fullScreenContentCallback = FullScreenContentCallback(
-              onAdDismissedFullScreenContent: (ad) {
-                ad.dispose();
-                isAdLoaded.value = false;
-                rewardedAd.value = null;
-                loadRewardedAd();
-              },
-              onAdFailedToShowFullScreenContent: (ad, error) {
-                ad.dispose();
-                isAdLoaded.value = false;
-                rewardedAd.value = null;
-                loadRewardedAd();
-              },
-            );
-          },
-          onAdFailedToLoad: (error) {
-            debugPrint('Failed to load rewarded ad: $error');
-            isAdLoaded.value = false;
-            rewardedAd.value = null;
-          },
-        ),
-      );
-    }
-
-    useEffect(() {
-      if (showAds) {
-        loadRewardedAd();
-      }
-      return () {
-        rewardedAd.value?.dispose();
-      };
-    }, [showAds, testAds]);
-
-    Future<void> handleExport() async {
+    Future<File?> generateReportFile() async {
       final baseName = fileNameController.text.trim();
       if (baseName.isEmpty) {
         AppToast.show(
@@ -411,10 +356,16 @@ class DownloadReportScreen extends HookConsumerWidget {
           AppToastMessages.fileNameRequired,
           isError: true,
         );
-        return;
+        return null;
       }
 
-      isExporting.value = true;
+      final key = '$baseName-${selectedFormat.value}';
+      if (lastGeneratedKey.value == key &&
+          lastGeneratedFile.value != null &&
+          lastGeneratedFile.value!.existsSync()) {
+        return lastGeneratedFile.value;
+      }
+
       final trace = await AnalyticsService.startTrace('generate_report_trace');
       try {
         final directory = await getApplicationDocumentsDirectory();
@@ -441,11 +392,14 @@ class DownloadReportScreen extends HookConsumerWidget {
           await file.writeAsString(csvContent);
         }
 
-        exportedFile.value = file;
+        lastGeneratedFile.value = file;
+        lastGeneratedKey.value = key;
+
         AnalyticsService.logEvent(
           'download_report',
           parameters: {'format': selectedFormat.value},
         );
+        return file;
       } catch (e, stack) {
         AppToast.show(
           context,
@@ -453,35 +407,22 @@ class DownloadReportScreen extends HookConsumerWidget {
           isError: true,
         );
         AnalyticsService.logError(e, stack, reason: 'Failed to export report');
+        return null;
       } finally {
         await AnalyticsService.stopTrace(trace);
-        isExporting.value = false;
       }
     }
 
-    Future<void> showAdAndExport() async {
-      if (showAds && isAdLoaded.value && rewardedAd.value != null) {
-        AnalyticsService.logEvent('watch_ad_to_export');
-        await rewardedAd.value!.show(
-          onUserEarnedReward: (AdWithoutView ad, RewardItem reward) {
-            handleExport();
-          },
-        );
-      } else {
-        handleExport();
-      }
-    }
-
-    Future<void> downloadToDevice() async {
-      if (exportedFile.value == null) return;
+    Future<void> handleDownload() async {
+      if (isDownloading.value || isSharing.value) return;
+      isDownloading.value = true;
       try {
-        final file = exportedFile.value!;
+        final file = await generateReportFile();
+        if (file == null) return;
 
         await MediaStore.ensureInitialized();
         MediaStore.appFolder = 'Finzo- (Smart Money Tracker)';
 
-        // media_store_plus automatically deletes the temp file passed to it,
-        // so we must create a copy so our app can keep using the original file.
         final tempDir = await getTemporaryDirectory();
         final tempFileForMediaStore = await file.copy(
           '${tempDir.path}/${file.uri.pathSegments.last}',
@@ -505,6 +446,30 @@ class DownloadReportScreen extends HookConsumerWidget {
           AppToastMessages.saveFailed,
           isError: true,
         );
+      } finally {
+        isDownloading.value = false;
+      }
+    }
+
+    Future<void> handleShare() async {
+      if (isDownloading.value || isSharing.value) return;
+      isSharing.value = true;
+      try {
+        final file = await generateReportFile();
+        if (file == null) return;
+
+        await Share.shareXFiles(
+          [XFile(file.path)],
+          text: 'My Transactions Export',
+        );
+      } catch (e) {
+        AppToast.show(
+          context,
+          'Failed to share report',
+          isError: true,
+        );
+      } finally {
+        isSharing.value = false;
       }
     }
 
@@ -605,89 +570,34 @@ class DownloadReportScreen extends HookConsumerWidget {
                   ),
                   SizedBox(height: AppSizes.h24),
 
-                  // Banner Ad above the button
+                  // Banner Ad above the buttons
                   const BannerAdWidget(forceBanner: true),
-                  SizedBox(height: AppSizes.h12),
+                  SizedBox(height: AppSizes.h16),
 
-                  if (exportedFile.value == null)
-                    PrimaryButton(
-                      text: showAds ? 'Watch Ad to Export Transactions' : 'Export Transactions',
-                      onPressed: showAdAndExport,
-                      isLoading: isExporting.value,
-                    )
-                  else ...[
-                    Container(
-                      padding: EdgeInsets.all(AppSizes.r16),
-                      decoration: BoxDecoration(
-                        color: AppColors.green.withOpacity(0.08),
-                        borderRadius: AppSizes.cardBorderRadius,
-                        border: Border.all(
-                          color: AppColors.green.withOpacity(0.3),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: PrimaryButton(
+                          text: 'Download',
+                          icon: const Icon(Icons.download_rounded),
+                          isLoading: isDownloading.value,
+                          onPressed: isSharing.value ? () {} : handleDownload,
                         ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.check_circle_rounded,
-                                color: AppColors.green,
-                              ),
-                              SizedBox(width: AppSizes.w12),
-                              Expanded(
-                                child: Text(
-                                  'Ready to Share',
-                                  style: AppTextStyles.body(
-                                    context,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          SizedBox(height: AppSizes.h8),
-                          Text(
-                            exportedFile.value!.path.split('/').last,
-                            style: AppTextStyles.small(
-                              context,
-                              color: AppColors.getTextMuted(context),
-                            ),
-                          ),
-                          SizedBox(height: AppSizes.h16),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: PrimaryButton(
-                                  text: 'Share',
-                                  isOutlined: true,
-                                  isExpanded: false,
-                                  icon: const Icon(Icons.share_rounded),
-                                  foregroundColor: AppColors.primary,
-                                  onPressed: () {
-                                    Share.shareXFiles([
-                                      XFile(exportedFile.value!.path),
-                                    ], text: 'My Transactions Export');
-                                  },
-                                ),
-                              ),
-                              SizedBox(width: AppSizes.w12),
-                              Expanded(
-                                child: PrimaryButton(
-                                  text: 'Download',
-                                  isExpanded: false,
-                                  icon: const Icon(Icons.download_rounded),
-                                  onPressed: downloadToDevice,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                      SizedBox(width: AppSizes.w12),
+                      Expanded(
+                        child: PrimaryButton(
+                          text: 'Share',
+                          isOutlined: true,
+                          icon: const Icon(Icons.share_rounded),
+                          foregroundColor: AppColors.primary,
+                          isLoading: isSharing.value,
+                          onPressed: isDownloading.value ? () {} : handleShare,
+                        ),
                       ),
-                    ),
-
-                    SizedBox(height: AppSizes.h48),
-                  ],
+                    ],
+                  ),
+                  SizedBox(height: AppSizes.h32),
                 ],
               ),
             ),

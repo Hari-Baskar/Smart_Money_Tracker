@@ -8,7 +8,7 @@ class SettingsState {
 
   SettingsState({
     this.notificationsEnabled = true,
-    this.themeMode = 'system',
+    this.themeMode = 'dark',
     this.language = 'English (US)',
     this.smsConsentEnabled = false,
     this.notificationListenerEnabled = false,

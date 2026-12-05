@@ -42,7 +42,7 @@ class TransactionSyncNotifier extends AsyncNotifier<void> {
     try {
       final transactions = await smsService.fetchRecentTransactions(userId);
       if (transactions.isNotEmpty) {
-        await Future.wait(transactions.map((t) => repository.saveTransaction(userId, t)));
+        await repository.saveTransactions(userId, transactions);
       }
     } catch (e) {
       print('Sync Error: $e');
@@ -101,7 +101,7 @@ class TransactionSyncNotifier extends AsyncNotifier<void> {
         final transactions = await smsService.fetchTransactionsForDate(userId, yesterday);
         
         if (transactions.isNotEmpty) {
-          await Future.wait(transactions.map((t) => repository.saveTransaction(userId, t)));
+          await repository.saveTransactions(userId, transactions);
         }
       } catch (e) {
         print('Yesterday Sync Error: $e');
@@ -143,7 +143,7 @@ class TransactionSyncNotifier extends AsyncNotifier<void> {
         final transactions = await smsService.fetchTransactionsForDateRange(userId, start, end);
         
         if (transactions.isNotEmpty) {
-          await Future.wait(transactions.map((t) => repository.saveTransaction(userId, t)));
+          await repository.saveTransactions(userId, transactions);
         }
 
         // Mark as used

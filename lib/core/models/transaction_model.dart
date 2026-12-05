@@ -4,7 +4,7 @@ class TransactionSplit {
   final String subcategory;
   final String? notes;
   final DateTime? date;
- 
+
   TransactionSplit({
     required this.amount,
     required this.category,
@@ -12,7 +12,7 @@ class TransactionSplit {
     this.notes,
     this.date,
   });
- 
+
   Map<String, dynamic> toMap() {
     return {
       'amount': amount,
@@ -22,10 +22,13 @@ class TransactionSplit {
       'date': date?.toIso8601String(),
     };
   }
- 
+
   factory TransactionSplit.fromMap(Map<String, dynamic> map) {
     final rawCat = map['category'] as String?;
-    final resolvedCat = (rawCat == null || rawCat.trim().isEmpty || rawCat.toLowerCase() == 'unknown')
+    final resolvedCat =
+        (rawCat == null ||
+            rawCat.trim().isEmpty ||
+            rawCat.toLowerCase() == 'unknown')
         ? 'Other'
         : rawCat;
 
@@ -38,7 +41,7 @@ class TransactionSplit {
     );
   }
 }
- 
+
 class CategoryModel {
   final String id;
   final String name;
@@ -77,6 +80,16 @@ class CategoryModel {
       emoji: map['emoji'],
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CategoryModel &&
+          runtimeType == other.runtimeType &&
+          id == other.id;
+
+  @override
+  int get hashCode => id.hashCode;
 }
 
 class SubcategoryModel {
@@ -86,7 +99,7 @@ class SubcategoryModel {
   final bool isCustom;
   final bool isIncome;
   final bool isArchived;
- 
+
   SubcategoryModel({
     required this.id,
     required this.name,
@@ -95,7 +108,7 @@ class SubcategoryModel {
     this.isIncome = false,
     this.isArchived = false,
   });
- 
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -106,17 +119,28 @@ class SubcategoryModel {
       'isArchived': isArchived,
     };
   }
- 
+
   factory SubcategoryModel.fromMap(Map<String, dynamic> map) {
     return SubcategoryModel(
       id: map['id'] ?? '',
       name: map['name'] ?? '',
-      parentCategoryId: map['parentCategoryId'] ?? map['parentCategory'] ?? 'Other',
+      parentCategoryId:
+          map['parentCategoryId'] ?? map['parentCategory'] ?? 'Other',
       isCustom: map['isCustom'] == 1 || map['isCustom'] == true,
       isIncome: map['isIncome'] == 1 || map['isIncome'] == true,
       isArchived: map['isArchived'] == 1 || map['isArchived'] == true,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SubcategoryModel &&
+          runtimeType == other.runtimeType &&
+          id == other.id;
+
+  @override
+  int get hashCode => id.hashCode;
 }
 
 enum TransactionType { debit, credit, unknown }
@@ -135,7 +159,7 @@ class TransactionModel {
   final String? reference;
   final String? bankId;
   final String? paymentMethodId;
- 
+
   TransactionModel({
     required this.id,
     required this.amount,
@@ -171,32 +195,35 @@ class TransactionModel {
   }
 
   factory TransactionModel.fromMap(Map<String, dynamic> map) {
-      final rawCat = map['category'] as String?;
-      final resolvedCat = (rawCat == null || rawCat.trim().isEmpty || rawCat.toLowerCase() == 'unknown')
-          ? 'Other'
-          : rawCat;
+    final rawCat = map['category'] as String?;
+    final resolvedCat =
+        (rawCat == null ||
+            rawCat.trim().isEmpty ||
+            rawCat.toLowerCase() == 'unknown')
+        ? 'Other'
+        : rawCat;
 
-      return TransactionModel(
-        id: map['id'] ?? '',
-        amount: (map['amount'] ?? 0.0).toDouble(),
-        merchant: map['merchant'] ?? '',
-        date: DateTime.parse(map['date']),
-        type: TransactionType.values.firstWhere(
-          (e) => e.name == map['type'],
-          orElse: () => TransactionType.unknown,
-        ),
-        category: resolvedCat,
-        subcategory: map['subcategory'] ?? 'General',
-        rawSms: map['rawSms'] ?? '',
-        splits: (map['splits'] as List? ?? [])
-            .map((x) => TransactionSplit.fromMap(x as Map<String, dynamic>))
-            .toList(),
-        isEdited: map['isEdited'] ?? false,
-        reference: map['reference'],
-        bankId: map['bankId'],
-        paymentMethodId: map['paymentMethodId'],
-      );
-    }
+    return TransactionModel(
+      id: map['id'] ?? '',
+      amount: (map['amount'] ?? 0.0).toDouble(),
+      merchant: map['merchant'] ?? '',
+      date: DateTime.parse(map['date']).toLocal(),
+      type: TransactionType.values.firstWhere(
+        (e) => e.name == map['type'],
+        orElse: () => TransactionType.unknown,
+      ),
+      category: resolvedCat,
+      subcategory: map['subcategory'] ?? 'General',
+      rawSms: map['rawSms'] ?? '',
+      splits: (map['splits'] as List? ?? [])
+          .map((x) => TransactionSplit.fromMap(x as Map<String, dynamic>))
+          .toList(),
+      isEdited: map['isEdited'] ?? false,
+      reference: map['reference'],
+      bankId: map['bankId'],
+      paymentMethodId: map['paymentMethodId'],
+    );
+  }
 
   TransactionModel copyWith({
     String? id,
